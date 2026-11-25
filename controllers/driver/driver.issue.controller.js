@@ -4,6 +4,7 @@ import { fileURLToPath } from "url";
 
 import db from "../../config/db.js";
 import { cleanText, toNumberOrNull } from "../../utils/input.js";
+import { getReceiveCodeFolder } from "../../utils/file-url.js";
 import { buildTruckVehicleSql } from "../../utils/truck.js";
 import { emitDeliveryIssue, emitDeliveryIssueInbox, emitDriverDeliveryIssueInbox } from "../../services/realtime/socket.js";
 
@@ -311,13 +312,16 @@ export const createDriverDeliveryIssueMessage = async (req, res) => {
     connection = await db.getConnection();
     await connection.beginTransaction();
     const issue = await findDriverIssue(connection, driverId, issueId);
+    const folder = getReceiveCodeFolder(issue.receive_code);
+    if (files.length && !folder) throw inputError("ไม่พบเลขบิลสำหรับจัดเก็บรูป");
     const now = new Date();
     const [result] = await connection.query(
       "INSERT INTO tm_delivery_messages (delivery_issue_id, sender_user_id, message_text, created_date) VALUES (?, ?, ?, ?)",
       [issue.delivery_issue_id, driverId, messageText, now],
     );
-    const directory = path.join(uploadsDirectory, "delivery-issues", String(issue.delivery_issue_id), "chat");
-    await fs.mkdir(directory, { recursive: true });
+    const relativeDirectory = path.posix.join("delivery-issues", folder);
+    const directory = path.join(uploadsDirectory, ...relativeDirectory.split("/"));
+    if (files.length) await fs.mkdir(directory, { recursive: true });
     for (const file of files) {
       const filePath = path.join(directory, file.storedName);
       await fs.writeFile(filePath, file.buffer, { flag: "wx" });
@@ -325,7 +329,7 @@ export const createDriverDeliveryIssueMessage = async (req, res) => {
       await connection.query(
         `INSERT INTO tm_delivery_message_media (delivery_status_message_id, file_name, file_path, mime_type, file_size, created_by, created_date)
          VALUES (?, ?, ?, ?, ?, ?, ?)`,
-        [result.insertId, file.storedName, `/uploads/delivery-issues/${issue.delivery_issue_id}/chat/${file.storedName}`, file.mimetype, file.size, driverId, now],
+        [result.insertId, file.storedName, `/uploads/${relativeDirectory}/${file.storedName}`, file.mimetype, file.size, driverId, now],
       );
     }
     await connection.query("UPDATE tm_delivery_issues SET updated_by = ?, updated_date = ? WHERE delivery_issue_id = ?", [driverId, now, issue.delivery_issue_id]);

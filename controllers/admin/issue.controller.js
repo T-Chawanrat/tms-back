@@ -4,6 +4,7 @@ import path from "path";
 import { fileURLToPath } from "url";
 import sharp from "sharp";
 import { cleanText, toNumberOrNull } from "../../utils/input.js";
+import { getReceiveCodeFolder } from "../../utils/file-url.js";
 import { emitDeliveryIssue, emitDeliveryIssueInbox, emitDriverDeliveryIssueInbox } from "../../services/realtime/socket.js";
 
 const uploadsDirectory = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../uploads");
@@ -182,19 +183,24 @@ export const createDeliveryIssueMessage = async (req, res) => {
     connection = await db.getConnection();
     await connection.beginTransaction();
     const now = new Date();
-    const [[issue]] = await connection.query(`SELECT delivery_issue_id FROM tm_delivery_issues WHERE delivery_issue_id = ? LIMIT 1`, [deliveryIssueId]);
+    const [[issue]] = await connection.query(`SELECT delivery_issue_id, receive_code FROM tm_delivery_issues WHERE delivery_issue_id = ? LIMIT 1`, [deliveryIssueId]);
     if (!issue) {
       await connection.rollback();
       return res.status(404).json({ success: false, message: "ไม่พบเคสแจ้งปัญหานี้" });
+    }
+    const folder = getReceiveCodeFolder(issue.receive_code);
+    if (files.length && !folder) {
+      await connection.rollback();
+      return res.status(400).json({ success: false, message: "ไม่พบเลขบิลสำหรับจัดเก็บรูป" });
     }
     const [result] = await connection.query(
       `INSERT INTO tm_delivery_messages (delivery_issue_id, sender_user_id, message_text, created_date) VALUES (?, ?, ?, ?)`,
       [issue.delivery_issue_id, actorId, messageText, now],
     );
     const messageId = result.insertId;
-    const relativeDirectory = path.posix.join("delivery-issues", String(issue.delivery_issue_id), "chat");
+    const relativeDirectory = path.posix.join("delivery-issues", folder);
     const absoluteDirectory = path.join(uploadsDirectory, ...relativeDirectory.split("/"));
-    await fs.mkdir(absoluteDirectory, { recursive: true });
+    if (files.length) await fs.mkdir(absoluteDirectory, { recursive: true });
     for (const file of files) {
       const fileName = file.storedName;
       const thumbnailName = `${path.parse(fileName).name}.thumb.webp`;

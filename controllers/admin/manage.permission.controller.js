@@ -1,4 +1,5 @@
 import db from "../../config/db.js";
+import { emitPermissionsUpdated } from "../../services/realtime/socket.js";
 
 const menuPermissions = [
   ["DASHBOARD", "ประกาศและราคาน้ำมัน"],
@@ -12,12 +13,13 @@ const menuPermissions = [
   ["LABEL_PRINT", "พิมพ์สติกเกอร์"],
   ["DELIVERY_CLOSE", "ปิดงานจัดส่ง"],
   ["DELIVERY_ISSUES", "แชทแจ้งปัญหา"],
-  ["WAREHOUSE_RECEIVE", "ยิงรับเข้าคลังต้นทาง"],
+  ["WAREHOUSE_RECEIVE", "รับเข้าจากบิล"],
+  ["PICKUP_RECEIVE", "รับจากรถเข้ารับ"],
   ["PRODUCT_WAREHOUSE", "สินค้าในคลัง"],
   ["PRODUCT_TRUCK", "สินค้าบนรถ"],
   ["TRUCK_LOAD", "ใบปิดบรรทุก"],
   ["TRUCK_DELIVERY", "ใบรถกระจายสินค้า"],
-  ["DC_RECEIVE", "ยิงรับเข้าคลังปลายทาง"],
+  ["DC_RECEIVE", "รับจากรถขนย้าย"],
   ["PENDING_REPORT_RECEIVE", "รายงานตามเลขที่บิล"],
   ["PENDING_REPORT_SN", "รายงานตาม S/N"],
   ["PENDING_REPORT_DT", "รายงานตามใบรถกระจาย"],
@@ -54,7 +56,12 @@ export const initializePermissions = async (_req, res) => {
 export const getPermissions = async (_req, res) => {
   try {
     const [rows] = await db.query("SELECT id, permission_code, permission_name FROM um_permissions ORDER BY id");
-    res.json(rows);
+    const receiveNames = {
+      WAREHOUSE_RECEIVE: "รับเข้าจากบิล",
+      PICKUP_RECEIVE: "รับจากรถเข้ารับ",
+      DC_RECEIVE: "รับจากรถขนย้าย",
+    };
+    res.json(rows.map((row) => ({ ...row, permission_name: receiveNames[row.permission_code] ?? row.permission_name })));
   } catch (error) {
     console.error("getPermissions error:", error);
     res.status(500).json({ message: "ไม่สามารถโหลดรายการสิทธิ์ได้" });
@@ -66,7 +73,6 @@ export const getMyPermissions = async (req, res) => {
     const [users] = await db.query("SELECT role_id FROM um_users WHERE id = ? AND is_active = 1", [req.user.id]);
     if (!users.length) return res.status(401).json({ message: "ไม่พบผู้ใช้งาน" });
     const roleId = Number(users[0].role_id);
-    if (roleId === 1) return res.json({ is_super_admin: true, permissions: [] });
     const [rows] = await db.query(
       `
       SELECT permission.permission_code
@@ -77,7 +83,7 @@ export const getMyPermissions = async (req, res) => {
     `,
       [roleId, req.user.id],
     );
-    res.json({ is_super_admin: false, permissions: rows.map((row) => row.permission_code) });
+    res.json({ is_super_admin: roleId === 1, permissions: rows.map((row) => row.permission_code) });
   } catch (error) {
     console.error("getMyPermissions error:", error);
     res.status(500).json({ message: "ไม่สามารถโหลดสิทธิ์ได้" });
@@ -143,6 +149,7 @@ export const saveUserPermissions = async (req, res) => {
         overrides.map((item) => [userId, item.permission_id, Number(item.is_allowed)]),
       ]);
     await connection.commit();
+    emitPermissionsUpdated(userId);
     res.json({ message: "บันทึกสิทธิ์แล้ว" });
   } catch (error) {
     if (connection) await connection.rollback();
@@ -184,6 +191,7 @@ export const saveRolePermissions = async (req, res) => {
     await connection.query("DELETE FROM um_role_permissions WHERE role_id = ?", [roleId]);
     if (ids.length) await connection.query("INSERT INTO um_role_permissions (role_id, permission_id) VALUES ?", [ids.map((id) => [roleId, id])]);
     await connection.commit();
+    emitPermissionsUpdated();
     res.json({ message: "บันทึกสิทธิ์แล้ว" });
   } catch (error) {
     if (connection) await connection.rollback();

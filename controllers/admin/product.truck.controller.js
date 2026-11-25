@@ -9,6 +9,7 @@ const PRODUCT_TRUCK_SCOPES = {
   TRANSFER: { truckStatus: "DC_TRUCK_DC", warehouseColumn: "warehouse_id" },
   DELIVERY: { truckStatus: "DC_TRUCK", warehouseColumn: "warehouse_id" },
   INBOUND: { truckStatus: "DC_TRUCK_DC", warehouseColumn: "to_warehouse_id" },
+  PICKUP: { truckStatus: "PICKUP_TRUCK", warehouseColumn: "warehouse_id" },
 };
 
 export const getProductTrucks = async (req, res) => {
@@ -65,7 +66,7 @@ export const getProductTrucks = async (req, res) => {
       LEFT JOIN mm_warehouses_to warehouse_to ON warehouse_to.warehouse_id = truck.to_warehouse_id
       LEFT JOIN mm_routes route ON route.route_id = truck.route_id
       WHERE COALESCE(truck.is_deleted, 'N') = 'N'
-        AND product_truck.status IN ('LOADED', 'IN_TRANSIT')
+        AND ${requestedScope === "PICKUP" ? "product_truck.status = 'PICKUP' AND truck.is_close = 'Y' AND truck.is_go = 'Y'" : "product_truck.status IN ('LOADED', 'IN_TRANSIT')"}
         AND truck.${scope.warehouseColumn} = ?
         AND truck.status = ?
         ${searchConditions}

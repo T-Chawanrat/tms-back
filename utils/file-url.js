@@ -8,6 +8,9 @@ export const getShipperROImageUrl = (filename) => {
   return getUploadUrl("ro", filename);
 };
 
+export const getReceiveCodeFolder = (receiveCode) =>
+  String(receiveCode || "").replace(/[^a-zA-Z0-9]/g, "").slice(0, 80);
+
 const imageExtensions = [".jpg", ".jpeg", ".png", ".webp"];
 const imageExtensionsByMimeType = {
   "image/jpeg": ".jpg",

@@ -5,7 +5,7 @@ import { fileURLToPath } from "url";
 import { cleanText, toNumberOrNull } from "../../utils/input.js";
 import { getPositiveInteger } from "../../utils/pagination.js";
 
-const uploadsDirectory = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../uploads");
+const uploadsDirectory = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../uploads");
 
 const getBillStatus = (items) => {
   if (!items.length) return "PENDING_CLOSE";

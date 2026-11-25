@@ -4,7 +4,7 @@ import path from "path";
 import { fileURLToPath } from "url";
 import { cleanText, toNumberOrNull } from "../../utils/input.js";
 
-const uploadsDirectory = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../uploads");
+const uploadsDirectory = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../uploads");
 const currentReceiveSerialSql = `(rs.item_is_deleted IS NULL OR rs.item_is_deleted = '' OR rs.item_is_deleted = '0' OR LOWER(rs.item_is_deleted) IN ('false', 'n', 'no'))`;
 const receiveReferenceJoin = `LEFT JOIN (SELECT receive_id, GROUP_CONCAT(DISTINCT reference_no ORDER BY reference_no ASC SEPARATOR ', ') AS reference_no FROM tm_receive_references WHERE reference_no IS NOT NULL AND TRIM(reference_no) <> '' GROUP BY receive_id) ref ON ref.receive_id = COALESCE(rs.receive_business_id, rs.receive_walkin_id)`;
 const uploadedFiles = (req, field) => (Array.isArray(req.files?.[field]) ? req.files[field] : []);

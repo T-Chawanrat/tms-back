@@ -1,6 +1,7 @@
 import fs from "fs/promises";
 import path from "path";
 import { fileURLToPath } from "url";
+import { getReceiveCodeFolder } from "../../utils/file-url.js";
 
 const uploadsDirectory = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../uploads");
 
@@ -13,13 +14,17 @@ export const saveDriverDeliveryMedia = async ({ connection, bills, proof, signat
         [bill.receive_business_id, bill.receive_walkin_id],
       );
       const sourceId = bill.receive_business_id ?? bill.receive_walkin_id;
-      const sourceType = bill.receive_business_id !== null && bill.receive_business_id !== undefined ? "business" : "walkin";
       if (!sourceId) {
         const error = new Error("เลขบิลไม่ถูกต้อง");
         error.status = 400;
         throw error;
       }
-      const folder = `${sourceType}-${sourceId}`;
+      const folder = getReceiveCodeFolder(bill.receive_code);
+      if (!folder) {
+        const error = new Error("ไม่พบเลขบิลสำหรับจัดเก็บรูป");
+        error.status = 400;
+        throw error;
+      }
       const [existing] = await connection.query(
         `SELECT media_type FROM tm_delivery_close_media
          WHERE receive_business_id <=> ? AND receive_walkin_id <=> ? AND is_deleted = 0 FOR UPDATE`,

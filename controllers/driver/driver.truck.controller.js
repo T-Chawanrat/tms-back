@@ -37,7 +37,7 @@ export const getDriverTrucks = async (req, res) => {
         LEFT JOIN mm_province contractor_province ON contractor_province.id = contractor_vehicle.license_plate_province_id
         LEFT JOIN tm_truck_count truck_count ON truck_count.truck_load_id = truck.id
         LEFT JOIN mm_routes route ON route.route_id = truck.route_id
-        WHERE truck.status IN ('DC_TRUCK', 'DC_TRUCK_DC')
+        WHERE truck.status IN ('DC_TRUCK', 'DC_TRUCK_DC', 'PICKUP_TRUCK')
           AND truck.user_truck_id = ?
           AND COALESCE(truck.is_deleted, 'N') = 'N'
         ORDER BY truck.id DESC

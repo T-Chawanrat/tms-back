@@ -8,7 +8,6 @@ import {
   generateReceiveCode,
   getFromWarehouseIdByShipper,
   getToWarehouseIdByRecipientDetail,
-  getPickupAssignment,
   validatePickupRoute,
   normalizePackageRows,
   buildReceiveDetailData,
@@ -17,6 +16,7 @@ import {
   insertCreateReceiveSerials,
   insertCreateProductTransactions,
 } from "../../services/receive.js";
+import { getPickupAssignment } from "../../services/pickup-assignment.js";
 import { insertReceiveCreationLog } from "../../services/receive-creation-log.js";
 
 export const createReceive = async (req, res) => {
@@ -294,7 +294,7 @@ export const createReceive = async (req, res) => {
     | customer_type = BUSINESS
     |--------------------------------------------------------------------------
     */
-    await insertCreateReceiveSerials(conn, receiveId, "WEB", now, finalAssignedWarehouseId, productTable, pickupAssignment?.pickup_route_id);
+    await insertCreateReceiveSerials(conn, receiveId, "WEB", now, finalAssignedWarehouseId, productTable, pickupAssignment?.pickup_route_id, pickupSource);
 
     await insertCreateProductTransactions({
       conn,

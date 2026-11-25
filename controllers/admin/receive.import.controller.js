@@ -29,7 +29,7 @@ import {
   insertImportProductTransactions,
 } from "../../services/receive-import.js";
 import { insertReceiveCreationLog } from "../../services/receive-creation-log.js";
-import { getPickupAssignment } from "../../services/receive.js";
+import { getPickupAssignment } from "../../services/pickup-assignment.js";
 
 const getDeletedPickupRoute = async (conn, pickupSource, sourceId) => {
   const sources = {
@@ -272,7 +272,7 @@ export const importReceivesFromExcel = async (req, res) => {
         }
       }
 
-      await insertImportReceiveSerials(conn, receiveId, now, pickupAssignment?.warehouse_id ?? assignedWarehouseId, pickupSource ? "tm_product_shippers" : "tm_product_customers", pickupAssignment?.pickup_route_id);
+      await insertImportReceiveSerials(conn, receiveId, now, pickupAssignment?.warehouse_id ?? assignedWarehouseId, pickupSource ? "tm_product_shippers" : "tm_product_customers", pickupAssignment?.pickup_route_id, pickupSource);
 
       await insertImportProductTransactions({
         conn,

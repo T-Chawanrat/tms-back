@@ -74,7 +74,9 @@ export const initializeSocketServer = (httpServer) => {
   });
 
   io.on("connection", (socket) => {
+    socket.join(`permissions:user:${Number(socket.data.user.id)}`);
     joinWarehouseScanRoom(socket, "dc-receive:join", "dc-receive");
+    joinWarehouseScanRoom(socket, "pickup-receive:join", "pickup-receive");
     joinWarehouseScanRoom(socket, "warehouse-receive:join", "warehouse-receive");
     joinTruckScanRoom(socket, "truckload-scan:join", "truckload-scan", "DC_TRUCK_DC");
     joinTruckScanRoom(socket, "delivery-truck-scan:join", "delivery-truck-scan", "DC_TRUCK");
@@ -175,6 +177,15 @@ const emitTruckScanUpdate = (type, event, truckLoadId, actorId) => {
 
 export const emitDcReceiveUpdated = (warehouseId, actorId) =>
   emitWarehouseScanUpdate("dc-receive", "dc-receive:updated", warehouseId, actorId);
+
+export const emitPermissionsUpdated = (userId) => {
+  if (!io) return;
+  if (userId) io.to(`permissions:user:${userId}`).emit("permissions:updated");
+  else io.emit("permissions:updated");
+};
+
+export const emitPickupReceiveUpdated = (warehouseId, actorId) =>
+  emitWarehouseScanUpdate("pickup-receive", "pickup-receive:updated", warehouseId, actorId);
 
 export const emitWarehouseReceiveUpdated = (warehouseId, actorId) =>
   emitWarehouseScanUpdate("warehouse-receive", "warehouse-receive:updated", warehouseId, actorId);

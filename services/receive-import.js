@@ -833,7 +833,7 @@ export const insertImportReceiveReference = async ({ conn, referenceNo, receiveI
   await conn.query(sql, values);
 };
 
-export const insertImportReceiveSerials = async (conn, receiveId, now, assignedWarehouseId, productTable = "tm_product_customers", pickupRouteId = null) => {
+export const insertImportReceiveSerials = async (conn, receiveId, now, assignedWarehouseId, productTable = "tm_product_customers", pickupRouteId = null, pickupType = null) => {
   const cleanReceiveId = toNumberOrNull(receiveId);
   const cleanAssignedWarehouseId = toNumberOrNull(assignedWarehouseId);
 
@@ -1020,7 +1020,7 @@ export const insertImportReceiveSerials = async (conn, receiveId, now, assignedW
         serial_no,
         customer_id,
         shipper_id,
-        ${productTable === "tm_product_shippers" ? "pickup_route_id," : ""}
+        ${productTable === "tm_product_shippers" ? "pickup_route_id, pickup_type," : ""}
         assigned_warehouse_id,
         to_warehouse_id
       )
@@ -1029,7 +1029,7 @@ export const insertImportReceiveSerials = async (conn, receiveId, now, assignedW
         receive_serial.serial_no,
         receive_serial.customer_id,
         receive_serial.shipper_id,
-        ${productTable === "tm_product_shippers" ? "?," : ""}
+        ${productTable === "tm_product_shippers" ? "?, ?," : ""}
         ?,
         receive_serial.to_warehouse_id
       FROM tm_receive_serials receive_serial
@@ -1038,7 +1038,7 @@ export const insertImportReceiveSerials = async (conn, receiveId, now, assignedW
         AND receive_serial.serial_id IS NOT NULL
         AND NULLIF(TRIM(receive_serial.serial_no), '') IS NOT NULL
     `,
-    [...(productTable === "tm_product_shippers" ? [toNumberOrNull(pickupRouteId)] : []), cleanAssignedWarehouseId, cleanReceiveId],
+    [...(productTable === "tm_product_shippers" ? [toNumberOrNull(pickupRouteId), pickupType] : []), cleanAssignedWarehouseId, cleanReceiveId],
   );
 };
 
