@@ -9,33 +9,21 @@ export const getPickupTruck = async (req, res) => {
   try {
     const truckId = Number(req.params.truckId);
     if (!Number.isSafeInteger(truckId) || truckId <= 0) return res.status(400).json({ message: "เลขใบรถไม่ถูกต้อง" });
-    const [[job]] = await db.query(
-      `SELECT job.source_type, job.receive_id, job.pickup_status, truck.truck_code,
-              route.route_code, route.route_name,
-              COALESCE(vehicle.license_plate, contractor.license_plate) AS license_plate
-       FROM tm_pickup_jobs job
-       INNER JOIN tm_trucks truck ON truck.id = job.truck_load_id
+    const [[truck]] = await db.query(
+      `SELECT truck.truck_code, route.route_code, route.route_name,
+              COALESCE(vehicle.license_plate, contractor.license_plate) AS license_plate,
+              COALESCE(vehicle.license_plate_province, province.province_name) AS license_plate_province
+       FROM tm_trucks truck
        LEFT JOIN mm_routes route ON route.route_id = truck.route_id
        LEFT JOIN mm_vehicles vehicle ON vehicle.id = truck.vehicle_id
        LEFT JOIN mm_vehicles_contractor contractor ON contractor.id = truck.vehicle_contractor_id
+       LEFT JOIN mm_province province ON province.id = contractor.license_plate_province_id
        WHERE truck.id = ? AND truck.status = 'PICKUP_TRUCK'
-         AND truck.user_truck_id = ? AND job.driver_id = ? AND COALESCE(truck.is_deleted, 'N') = 'N'
-       LIMIT 1`,
-      [truckId, req.user.id, req.user.id],
+         AND truck.user_truck_id = ? AND COALESCE(truck.is_deleted, 'N') = 'N' LIMIT 1`,
+      [truckId, req.user.id],
     );
-    if (!job) return res.status(404).json({ message: "ไม่พบงานเข้ารับ" });
-    const [items] = await db.query(
-      `SELECT serial.serial_id, serial.serial_no
-       FROM tm_receive_serials serial
-       WHERE serial.source_type = ? AND serial.receive_business_id = ?
-         AND COALESCE(serial.item_is_deleted, 'N') = 'N'
-         AND NULLIF(TRIM(serial.serial_no), '') IS NOT NULL
-       ORDER BY serial.serial_no`,
-      [job.source_type, job.receive_id],
-    );
-    const table = job.source_type === "WEB" ? "tm_receives" : "tm_receive_import_head";
-    const [[bill]] = await db.query(`SELECT receive_code FROM ${table} WHERE receive_id = ? LIMIT 1`, [job.receive_id]);
-    return res.json({ data: { ...job, receive_code: bill?.receive_code || null, items } });
+    if (!truck) return res.status(404).json({ message: "ไม่พบใบรถเข้ารับ" });
+    return res.json({ data: truck });
   } catch (error) {
     console.error("getPickupTruck error:", error);
     return res.status(500).json({ message: "ไม่สามารถโหลดงานเข้ารับได้" });
@@ -66,24 +54,18 @@ export const acceptPickups = async (req, res) => {
     const warehouseId = await findDriverWarehouse(req.user.id);
     if (!warehouseId) return res.status(403).json({ message: "ไม่พบคลังสังกัดของคนขับ" });
     const route = parseRoute(req.body?.route_id, true);
-    const bills = req.body?.bills;
+    const pickupType = req.body?.pickup_type;
+    const pickupId = Number(req.body?.pickup_id);
     const vehicleId = Number(req.body?.vehicle_id);
-    if (
-      route === null ||
-      !Array.isArray(bills) ||
-      !bills.length ||
-      bills.length > 100 ||
-      bills.some((bill) => !bill || !["WEB", "IMPORT"].includes(bill.source_type) || !Number.isSafeInteger(bill.receive_id) || bill.receive_id <= 0)
-    ) {
-      return res.status(400).json({ message: "ข้อมูลบิลหรือสายรถไม่ถูกต้อง" });
+    if (route === null || !["CUSTOMER", "SHIPPER"].includes(pickupType) || !Number.isSafeInteger(pickupId) || pickupId <= 0) {
+      return res.status(400).json({ message: "ข้อมูลจุดรับหรือสายรถไม่ถูกต้อง" });
     }
-    if (new Set(bills.map((bill) => `${bill.source_type}:${bill.receive_id}`)).size !== bills.length)
-      return res.status(400).json({ message: "มีบิลซ้ำในรายการ" });
     const data = await acceptPickupJobs({
       driverId: req.user.id,
       warehouseId,
       vehicleId: Number.isSafeInteger(vehicleId) && vehicleId > 0 ? vehicleId : null,
-      bills,
+      pickupType,
+      pickupId,
       routeId: route === "unassigned" ? null : Number(route),
     });
     return res.status(201).json({ success: true, data });

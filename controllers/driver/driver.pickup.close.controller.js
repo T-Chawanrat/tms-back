@@ -26,23 +26,14 @@ export const closePickupTruck = async (req, res) => {
     await connection.beginTransaction();
     started = true;
     const [[truck]] = await connection.query(
-      `SELECT truck.id, truck.warehouse_id, truck.is_close, truck.is_go, job.pickup_status, job.source_type, job.receive_id
-       FROM tm_trucks truck INNER JOIN tm_pickup_jobs job ON job.truck_load_id = truck.id AND job.driver_id = truck.user_truck_id
+      `SELECT truck.id, truck.warehouse_id, truck.is_close, truck.is_go
+       FROM tm_trucks truck
        WHERE truck.id = ? AND truck.user_truck_id = ? AND truck.status = 'PICKUP_TRUCK' AND COALESCE(truck.is_deleted, 'N') = 'N'
        LIMIT 1 FOR UPDATE`,
       [truckId, driverId],
     );
     if (!truck) throw fail("ไม่พบใบรถเข้ารับของคุณ", 404);
-    if (truck.is_close === "Y" || truck.is_go === "Y" || truck.pickup_status !== "ACCEPTED") throw fail("ใบรถเข้ารับนี้ปิดแล้ว", 409);
-    const [[pending]] = await connection.query(
-      `SELECT COUNT(*) AS total FROM tm_product_shippers product
-       INNER JOIN tm_product_actived active ON active.serial_id = product.serial_id AND active.serial_no = product.serial_no
-       INNER JOIN tm_receive_serials serial ON serial.serial_id = product.serial_id AND serial.serial_no = product.serial_no
-       WHERE serial.source_type = ? AND serial.receive_business_id = ? AND product.assigned_warehouse_id = ?
-         AND COALESCE(serial.item_is_deleted, 'N') = 'N'`,
-      [truck.source_type, truck.receive_id, truck.warehouse_id],
-    );
-    if (Number(pending.total) > 0) throw fail("ยังมีสินค้าที่รอเข้ารับ ยังไม่รองรับการปิดบรรทุกบางส่วน", 409);
+    if (truck.is_close === "Y" || truck.is_go === "Y") throw fail("ใบรถเข้ารับนี้ปิดแล้ว", 409);
     const [products] = await connection.query(
       `SELECT product.id, product.serial_id, product.serial_no, product.user_truck_id, product.driver_name, product.truck_id, product.route_id
        FROM tm_product_trucks product

@@ -3,9 +3,6 @@ import { getPickupReceiveSerials, getPickupReceives } from "../../controllers/ad
 import { auth } from "../../middlewares/auth.js";
 
 const router = express.Router();
-
-router.use(auth);
-router.get("/", getPickupReceives);
-router.get("/:sourceType/:receiveId/serials", getPickupReceiveSerials);
-
+router.get("/", auth, getPickupReceives);
+router.get("/:pickupJobId/serials", auth, getPickupReceiveSerials);
 export default router;
