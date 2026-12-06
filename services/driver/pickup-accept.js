@@ -79,14 +79,14 @@ export async function acceptPickupJobs({ driverId, warehouseId, vehicleId, picku
       ],
     );
     const [job] = await connection.query(
-      "INSERT INTO tm_pickup_jobs (driver_id, truck_load_id, pickup_status, pickup_type, customer_id, shipper_id) VALUES (?, ?, 'ACCEPTED', ?, ?, ?)",
-      [driverId, truck.insertId, pickupType, pickupType === "CUSTOMER" ? pickupId : null, pickupType === "SHIPPER" ? pickupId : null],
+      "INSERT INTO tm_pickup_jobs (driver_id, truck_load_id, pickup_status, pickup_type, customer_id, shipper_id, accepted_at, updated_at) VALUES (?, ?, 'ACCEPTED', ?, ?, ?, ?, ?)",
+      [driverId, truck.insertId, pickupType, pickupType === "CUSTOMER" ? pickupId : null, pickupType === "SHIPPER" ? pickupId : null, now, now],
     );
     await connection.query("INSERT INTO tm_pickup_job_details (pickup_job_id, serial_id, serial_no) VALUES ?", [
       available.map((product) => [job.insertId, product.serial_id, product.serial_no]),
     ]);
     await syncTruckBoxCount(connection, truck.insertId);
-    await logPickupEvent(connection, { truckLoadId: truck.insertId, warehouseId, eventType: "ACCEPTED", actorId: driverId, note: `SN รับงาน ${available.length} รายการ` });
+    await logPickupEvent(connection, { truckLoadId: truck.insertId, warehouseId, eventType: "ACCEPTED", actorId: driverId, note: `SN รับงาน ${available.length} รายการ`, now });
     await connection.commit();
     started = false;
     return { truck_load_id: truck.insertId, truck_code: truckCode };
