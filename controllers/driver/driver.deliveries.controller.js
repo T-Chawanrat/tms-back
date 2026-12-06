@@ -72,6 +72,7 @@ const buildDriverDeliveries = async (rows) => {
         receiveCode: row.receive_code,
         receiveBusinessId: row.receive_business_id,
         receiveWalkinId: row.receive_walkin_id,
+        hasDocumentReturn: row.is_document_return === "Y",
         serials: [],
         remarks: new Set(),
         media: mediaByBill.get(billKey) || { proof: [], signatures: [] },
@@ -180,7 +181,8 @@ export const getDriverDeliveries = async (req, res) => {
     const [rows] = await db.query(
       `SELECT truck.id AS truck_load_id, rs.receive_business_id, rs.receive_walkin_id, rs.receive_code,
               rs.serial_id, rs.serial_no, rs.recipient_detail_id, rs.recipient_name, product.status AS truck_product_status,
-              rs.address, rs.subdistrict_name, rs.district_name, rs.province_name, rs.zip_code, rs.tel, rs.remark
+              rs.address, rs.subdistrict_name, rs.district_name, rs.province_name, rs.zip_code, rs.tel, rs.remark,
+              CASE WHEN rs.source_type = 'IMPORT' THEN import_head.is_document_return ELSE receive_head.is_document_return END AS is_document_return
        FROM tm_trucks truck
        INNER JOIN tm_product_trucks product ON product.truck_load_id = truck.id
        LEFT JOIN tm_product_actived active
@@ -190,6 +192,8 @@ export const getDriverDeliveries = async (req, res) => {
          AND close_status.truck_load_id = product.truck_load_id AND close_status.delivery_status = 'COMPLETED'
        INNER JOIN tm_receive_serials rs
          ON rs.serial_id = product.serial_id AND rs.serial_no = product.serial_no
+       LEFT JOIN tm_receives receive_head ON rs.source_type <> 'IMPORT' AND receive_head.receive_id = rs.receive_business_id
+       LEFT JOIN tm_receive_import_head import_head ON rs.source_type = 'IMPORT' AND import_head.receive_id = rs.receive_business_id
        WHERE truck.user_truck_id = ? AND truck.warehouse_id = ?
          AND truck.status = 'DC_TRUCK' AND truck.is_close = 'Y' AND truck.is_go = 'Y'
          AND COALESCE(truck.is_deleted, 'N') = 'N'
