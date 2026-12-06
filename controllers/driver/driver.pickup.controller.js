@@ -10,7 +10,7 @@ export const getPickupTruck = async (req, res) => {
     const truckId = Number(req.params.truckId);
     if (!Number.isSafeInteger(truckId) || truckId <= 0) return res.status(400).json({ message: "เลขใบรถไม่ถูกต้อง" });
     const [[truck]] = await db.query(
-      `SELECT truck.truck_code, route.route_code, route.route_name,
+      `SELECT truck.truck_code, truck.is_delete_req, truck.delete_req_at, route.route_code, route.route_name,
               COALESCE(vehicle.license_plate, contractor.license_plate) AS license_plate,
               COALESCE(vehicle.license_plate_province, province.province_name) AS license_plate_province
        FROM tm_trucks truck

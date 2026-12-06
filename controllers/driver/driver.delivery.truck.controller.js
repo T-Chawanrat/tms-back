@@ -208,6 +208,8 @@ export const getDriverDeliveryTruck = async (req, res) => {
           truck.truck_code,
           truck.is_close,
           truck.is_go,
+          truck.is_delete_req,
+          truck.delete_req_at,
           route.route_code,
           route.route_name,
           ${truckVehicleSql.licensePlate} AS license_plate,

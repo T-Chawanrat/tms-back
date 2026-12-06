@@ -9,6 +9,7 @@ export const getPickupTrucks = async (req, res) => {
     const [rows] = await db.query(
       `SELECT truck.id AS truck_load_id, truck.truck_code, truck.create_date, truck.close_datetime,
               truck.driver_type, truck.driver_name, truck.is_close, truck.is_go, truck.is_completed,
+              truck.is_delete_req, truck.delete_req_by, truck.delete_req_at,
               truck_status.truck_status, truck_status.truck_status_th,
               COALESCE(truck_count.count_box, 0) AS count_box,
               route.route_code, route.route_name,
@@ -39,6 +40,7 @@ export const getPickupTruckById = async (req, res) => {
     if (!truckLoadId || !warehouseId) return res.status(400).json({ success: false, message: "ข้อมูลใบรถเข้ารับไม่ถูกต้อง" });
     const [[truck]] = await db.query(
       `SELECT truck.id AS truck_load_id, truck.truck_code, truck.driver_name, truck.is_close, truck.is_go,
+              truck.is_delete_req, truck.delete_req_by, truck.delete_req_at,
               warehouse.warehouse_name, route.route_code, route.route_name,
               COALESCE(vehicle.license_plate, contractor_vehicle.license_plate) AS license_plate,
               COALESCE(vehicle.license_plate_province, contractor_province.province_name) AS license_province
@@ -98,10 +100,11 @@ export const getPickupTruckPrint = async (req, res) => {
     if (!truckLoadId || !warehouseId) return res.status(400).json({ success: false, message: "ข้อมูลใบรถเข้ารับไม่ถูกต้อง" });
     const [[truck]] = await db.query(
       `SELECT truck.id AS truck_load_id, truck.truck_code, truck.create_date, truck.close_datetime, truck.driver_name,
-              route.route_code, route.route_name,
+              route.route_code, route.route_name, warehouse.warehouse_name,
               COALESCE(vehicle.license_plate, contractor_vehicle.license_plate) AS license_plate,
               COALESCE(vehicle.license_plate_province, contractor_province.province_name) AS license_province
        FROM tm_trucks truck
+       LEFT JOIN mm_warehouses_to warehouse ON warehouse.warehouse_id = truck.warehouse_id
        LEFT JOIN mm_routes route ON route.route_id = truck.route_id
        LEFT JOIN mm_vehicles vehicle ON vehicle.id = truck.vehicle_id
        LEFT JOIN mm_vehicles_contractor contractor_vehicle ON contractor_vehicle.id = truck.vehicle_contractor_id
@@ -111,21 +114,41 @@ export const getPickupTruckPrint = async (req, res) => {
       [truckLoadId, warehouseId],
     );
     if (!truck) return res.status(404).json({ success: false, message: "ไม่พบใบรถเข้ารับ" });
-    const [items] = await db.query(
-      `SELECT MIN(detail.id) AS id, MAX(serial.receive_code) AS receive_code,
-              MAX(serial.delivery_date) AS delivery_date, MAX(customer.name) AS customer_name,
-              MAX(serial.recipient_name) AS recipient_name, MAX(serial.address) AS address,
-              MAX(serial.subdistrict_name) AS subdistrict_name, MAX(serial.district_name) AS district_name,
-              MAX(serial.province_name) AS province_name, MAX(serial.zip_code) AS zip_code,
-              MAX(serial.tel) AS recipient_tel, COUNT(DISTINCT detail.serial_no) AS qty
-       FROM tm_truck_details detail
-       LEFT JOIN tm_receive_serials serial ON serial.serial_id = detail.serial_id AND serial.serial_no = detail.serial_no
-       LEFT JOIN mm_customers customer ON customer.id = serial.customer_id
-       WHERE detail.truck_load_id = ?
-       GROUP BY serial.receive_code ORDER BY MIN(detail.id)`,
+    const [[summary]] = await db.query(
+      `SELECT COUNT(*) AS bill_count, COALESCE(SUM(bill.qty), 0) AS serial_count
+       FROM (
+         SELECT COUNT(DISTINCT detail.serial_no) AS qty
+         FROM tm_truck_details detail
+         LEFT JOIN tm_receive_serials serial ON serial.serial_id = detail.serial_id AND serial.serial_no = detail.serial_no
+         WHERE detail.truck_load_id = ?
+         GROUP BY serial.receive_code
+       ) bill`,
       [truckLoadId],
     );
-    return res.json({ success: true, data: { truck, items } });
+    const [points] = await db.query(
+      `SELECT report.pickup_type, report.customer_id, report.shipper_id, report.pickup_name,
+              report.pickup_address, report.pickup_phone, report.pickup_subdistrict_name,
+              report.pickup_district_name, report.pickup_province_name, report.pickup_zip_code,
+              COUNT(*) AS serial_count
+       FROM tm_truck_details detail
+       LEFT JOIN (
+         SELECT loaded.id AS detail_id,
+                CASE WHEN COUNT(DISTINCT job.id) = 1 THEN MIN(job.id) ELSE NULL END AS pickup_job_id
+         FROM tm_truck_details loaded
+         LEFT JOIN tm_pickup_job_details assignment ON assignment.serial_id = loaded.serial_id AND assignment.serial_no = loaded.serial_no
+         LEFT JOIN tm_pickup_jobs job ON job.id = assignment.pickup_job_id AND job.truck_load_id = loaded.truck_load_id
+         WHERE loaded.truck_load_id = ?
+         GROUP BY loaded.id
+       ) matched ON matched.detail_id = detail.id
+       LEFT JOIN vw_pickup_job report ON report.pickup_job_id = matched.pickup_job_id
+       WHERE detail.truck_load_id = ?
+       GROUP BY report.pickup_type, report.customer_id, report.shipper_id, report.pickup_name,
+                report.pickup_address, report.pickup_phone, report.pickup_subdistrict_name,
+                report.pickup_district_name, report.pickup_province_name, report.pickup_zip_code
+       ORDER BY MIN(detail.id)`,
+      [truckLoadId, truckLoadId],
+    );
+    return res.json({ success: true, data: { truck, points, summary } });
   } catch (error) {
     console.error("getPickupTruckPrint error:", error);
     return res.status(500).json({ success: false, message: "ไม่สามารถโหลดข้อมูลสำหรับพิมพ์ได้" });
@@ -143,6 +166,27 @@ export const deletePickupTruck = async (req, res) => {
     connection = await db.getConnection();
     await connection.beginTransaction();
     started = true;
+    const [[truck]] = await connection.query(
+      `SELECT is_close FROM tm_trucks WHERE id = ? AND warehouse_id = ? AND status = 'PICKUP_TRUCK'
+       AND COALESCE(is_deleted, 'N') = 'N' FOR UPDATE`,
+      [truckLoadId, warehouseId],
+    );
+    if (!truck) {
+      await connection.rollback();
+      started = false;
+      return res.status(404).json({ success: false, message: "ไม่พบใบรถเข้ารับ" });
+    }
+    if (truck.is_close === "Y") {
+      await connection.rollback();
+      started = false;
+      return res.status(409).json({ success: false, message: "ไม่สามารถลบใบรถที่ปิดบรรทุกแล้ว" });
+    }
+    const [[product]] = await connection.query("SELECT id FROM tm_product_trucks WHERE truck_load_id = ? LIMIT 1 FOR UPDATE", [truckLoadId]);
+    if (product) {
+      await connection.rollback();
+      started = false;
+      return res.status(409).json({ success: false, message: "นำสินค้าออกจากรถให้หมดก่อนลบใบรถ" });
+    }
     const [result] = await connection.query(
       `UPDATE tm_trucks SET is_deleted = 'Y', deleted_by = ?
        WHERE id = ? AND warehouse_id = ? AND status = 'PICKUP_TRUCK'

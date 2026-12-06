@@ -3,6 +3,7 @@ import { auth } from "../../middlewares/auth.js";
 import { acceptPickups, getPickupProducts, getPickupStops, getPickupTruck, getPickupVehicleOptions } from "../../controllers/driver/driver.pickup.controller.js";
 import { getPickupTruckProducts, loadPickupTruckProduct, unloadPickupTruckProduct } from "../../controllers/driver/driver.pickup.operations.controller.js";
 import { closePickupTruck } from "../../controllers/driver/driver.pickup.close.controller.js";
+import { requestDeletePickupTruck } from "../../controllers/driver/driver.truck.delete-request.controller.js";
 import { assignStoredImageNames, uploadTruckClosePhoto } from "../../middlewares/upload.js";
 
 const router = Router();
@@ -10,6 +11,7 @@ router.get("/products", auth, getPickupProducts);
 router.get("/stops", auth, getPickupStops);
 router.get("/options", auth, getPickupVehicleOptions);
 router.get("/trucks/:truckId", auth, getPickupTruck);
+router.post("/trucks/:truckId/delete-request", auth, requestDeletePickupTruck);
 router.get("/trucks/:truckId/products", auth, getPickupTruckProducts);
 router.post("/trucks/:truckId/load-product", auth, loadPickupTruckProduct);
 router.post("/trucks/:truckId/unload-product", auth, unloadPickupTruckProduct);

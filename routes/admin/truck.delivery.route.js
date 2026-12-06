@@ -15,6 +15,7 @@ import {
   unloadDeliveryTruckProduct,
 } from "../../controllers/admin/truck.delivery.controller.js";
 import { auth } from "../../middlewares/auth.js";
+import { cancelDeliveryDeleteRequest } from "../../controllers/admin/truck.delete-request.controller.js";
 
 const router = express.Router();
 
@@ -28,6 +29,7 @@ router.post("/:truckLoadId/load-product", auth, loadDeliveryTruckProduct);
 router.post("/:truckLoadId/unload-product", auth, unloadDeliveryTruckProduct);
 router.patch("/:truckLoadId/close-and-go", auth, closeAndGoDeliveryTruck);
 router.patch("/:truckLoadId/delete", auth, deleteDeliveryTruck);
+router.delete("/:truckLoadId/delete-request", auth, cancelDeliveryDeleteRequest);
 router.post("/", auth, createDeliveryTruck);
 router.post("/driver", auth, createDriverDeliveryTruck);
 
