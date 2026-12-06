@@ -1,5 +1,6 @@
 import db from "../../config/db.js";
 import { toNumberOrNull } from "../../utils/input.js";
+import { logPickupEvent } from "../../services/pickup-log.js";
 
 export const getPickupTrucks = async (req, res) => {
   try {
@@ -136,19 +137,32 @@ export const deletePickupTruck = async (req, res) => {
   const warehouseId = toNumberOrNull(req.user?.warehouse_id);
   const actorId = toNumberOrNull(req.user?.id ?? req.user?.user_id);
   if (!truckLoadId || !warehouseId || !actorId) return res.status(400).json({ success: false, message: "ข้อมูลใบรถเข้ารับไม่ถูกต้อง" });
+  let connection;
+  let started = false;
   try {
-    const [result] = await db.query(
+    connection = await db.getConnection();
+    await connection.beginTransaction();
+    started = true;
+    const [result] = await connection.query(
       `UPDATE tm_trucks SET is_deleted = 'Y', deleted_by = ?
        WHERE id = ? AND warehouse_id = ? AND status = 'PICKUP_TRUCK'
          AND COALESCE(is_deleted, 'N') = 'N'`,
       [actorId, truckLoadId, warehouseId],
     );
     if (!result.affectedRows) {
+      await connection.rollback();
+      started = false;
       return res.status(404).json({ success: false, message: "ไม่พบใบรถเข้ารับ" });
     }
+    await logPickupEvent(connection, { truckLoadId, warehouseId, eventType: "DELETED", actorId });
+    await connection.commit();
+    started = false;
     return res.json({ success: true, message: "ลบใบรถเข้ารับแล้ว" });
   } catch (error) {
+    if (connection && started) await connection.rollback();
     console.error("deletePickupTruck error:", error);
     return res.status(500).json({ success: false, message: "ไม่สามารถลบใบรถเข้ารับได้" });
+  } finally {
+    connection?.release();
   }
 };

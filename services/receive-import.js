@@ -94,7 +94,7 @@ export const normalizeImportRow = (row, rowIndex, enablePickup = false) => {
 
     is_cod: normalizeYN(row.IS_COD),
     cod: toNumberOrZero(row.COD),
-    pickup: enablePickup ? String(row.PICKUP ?? "").trim().toUpperCase() || "N" : "N",
+    pickup: enablePickup ? String(row.PICKUP ?? "").trim().toUpperCase() : "N",
 
     note: cleanOptionalText(row.NOTE),
 
@@ -227,6 +227,10 @@ export const validateImportHeadRow = (row) => {
 
   if (row.is_serial_no === "Y" && !row.serial_no) {
     return `แถว ${row.row_no}: IS_SERIAL_NO = Y แต่ไม่พบ SERIAL_NO`;
+  }
+
+  if (row.is_serial_no === "N" && row.serial_no) {
+    return `แถว ${row.row_no}: IS_SERIAL_NO = N ต้องเว้น SERIAL_NO ว่าง`;
   }
 
   return null;

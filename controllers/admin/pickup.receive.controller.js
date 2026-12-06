@@ -2,6 +2,7 @@ import db from "../../config/db.js";
 import { randomUUID } from "node:crypto";
 import { cleanText, toNumberOrNull } from "../../utils/input.js";
 import { emitPickupReceiveUpdated } from "../../services/realtime/socket.js";
+import { logPickupEvent } from "../../services/pickup-log.js";
 
 const createPickupReceiveDraft = async ({ batchId, serialNo, warehouseId, actorId }) => {
   const connection = await db.getConnection();
@@ -574,11 +575,23 @@ export const createPickupReceive = async (req, res) => {
     if (truckLoadIds.length) {
       const truckPlaceholders = truckLoadIds.map(() => "?").join(", ");
 
+      const [completedTrucks] = await connection.query(
+        `SELECT truck.id FROM tm_trucks truck
+         WHERE truck.id IN (${truckPlaceholders}) AND truck.warehouse_id = ?
+           AND COALESCE(truck.is_completed, 'N') <> 'Y'
+           AND NOT EXISTS (SELECT 1 FROM tm_product_trucks product WHERE product.truck_load_id = truck.id)
+           AND EXISTS (SELECT 1 FROM tm_truck_details detail WHERE detail.truck_load_id = truck.id)
+           AND NOT EXISTS (SELECT 1 FROM tm_truck_details detail WHERE detail.truck_load_id = truck.id AND COALESCE(detail.is_receive, 'N') <> 'Y')
+         FOR UPDATE`,
+        [...truckLoadIds, warehouseId],
+      );
+
       await connection.query(
         `
           UPDATE tm_trucks truck
           SET
             truck.is_arrived = 'Y',
+            truck.is_completed = 'Y',
             truck.arrived_by = COALESCE(truck.arrived_by, ?),
             truck.arrived_datetime = COALESCE(truck.arrived_datetime, ?)
           WHERE truck.id IN (${truckPlaceholders})
@@ -602,6 +615,10 @@ export const createPickupReceive = async (req, res) => {
         `,
         [actorId, now, ...truckLoadIds, warehouseId],
       );
+
+      for (const truck of completedTrucks) {
+        await logPickupEvent(connection, { truckLoadId: truck.id, warehouseId, eventType: "WH_RECEIVED", actorId });
+      }
 
     }
 

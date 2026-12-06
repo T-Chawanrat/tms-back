@@ -1,5 +1,11 @@
 import db from "../../config/db.js";
-import { getPositiveInteger } from "../../utils/pagination.js";
+import { getPagination } from "../../utils/pagination.js";
+
+const completionConditions = {
+  PENDING: "report.report_status IN ('IN_PROGRESS', 'PICKED_UP', 'PARTIALLY_RECEIVED')",
+  COMPLETED: "report.report_status = 'RECEIVED'",
+  CANCELLED: "report.report_status = 'CANCELLED'",
+};
 
 function buildFilters(query, warehouseId) {
   const conditions = ["report.warehouse_id = ?"];
@@ -8,6 +14,7 @@ function buildFilters(query, warehouseId) {
   const dateFrom = String(query.date_from || "").trim();
   const dateTo = String(query.date_to || "").trim();
   const pickupType = String(query.pickup_type || "").trim();
+  const completionStatus = String(query.completion_status || "").trim().toUpperCase();
 
   if (search) {
     conditions.push("(report.truck_code LIKE ? OR report.driver_name LIKE ? OR report.employee_code LIKE ? OR report.pickup_name LIKE ?)");
@@ -25,6 +32,7 @@ function buildFilters(query, warehouseId) {
     conditions.push("report.pickup_type = ?");
     params.push(pickupType);
   }
+  if (Object.hasOwn(completionConditions, completionStatus)) conditions.push(completionConditions[completionStatus]);
   return { where: `WHERE ${conditions.join(" AND ")}`, params };
 }
 
@@ -32,8 +40,7 @@ export const getPickupReceives = async (req, res) => {
   try {
     const warehouseId = Number(req.user?.warehouse_id);
     if (!Number.isSafeInteger(warehouseId) || warehouseId <= 0) return res.status(400).json({ success: false, message: "ไม่พบคลังที่ใช้งาน" });
-    const page = getPositiveInteger(req.query.page, 1, Number.MAX_SAFE_INTEGER);
-    const limit = getPositiveInteger(req.query.limit, 100, 100);
+    const { page, limit, offset } = getPagination(req.query.page, req.query.limit, { defaultLimit: 100, maxLimit: 100 });
     const { where, params } = buildFilters(req.query, warehouseId);
     const [[summary]] = await db.query(
       `SELECT COUNT(*) AS total, COALESCE(SUM(report.loaded_count), 0) AS loaded_count
@@ -42,12 +49,14 @@ export const getPickupReceives = async (req, res) => {
     );
     const [rows] = await db.query(
       `SELECT report.pickup_job_id, report.accepted_at, report.pickup_type, report.pickup_name,
-              report.pickup_address, report.pickup_phone, report.driver_name, report.truck_code,
+              report.pickup_address, report.pickup_phone, report.pickup_subdistrict_name, report.pickup_district_name,
+              report.pickup_province_name, report.pickup_zip_code, report.driver_name, report.truck_code,
+              report.license_plate, report.license_plate_province,
               report.warehouse_name, report.route_code, report.route_name, report.assigned_count,
-              report.loaded_count, report.received_count, report.close_datetime, report.last_received_at
+              report.loaded_count, report.received_count, report.close_datetime, report.last_received_at, report.report_status
        FROM vw_pickup_job report ${where}
        ORDER BY report.accepted_at DESC, report.pickup_job_id DESC LIMIT ? OFFSET ?`,
-      [...params, limit, (page - 1) * limit],
+      [...params, limit, offset],
     );
     const total = Number(summary.total);
     return res.json({

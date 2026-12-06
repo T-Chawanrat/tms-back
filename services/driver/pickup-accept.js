@@ -1,5 +1,6 @@
 import db from "../../config/db.js";
 import { syncTruckBoxCount } from "../../utils/truck.js";
+import { logPickupEvent } from "../pickup-log.js";
 
 const fail = (message, status = 400) => Object.assign(new Error(message), { status });
 
@@ -18,14 +19,23 @@ export async function acceptPickupJobs({ driverId, warehouseId, vehicleId, picku
     locked = true;
     await connection.beginTransaction();
     started = true;
-    const [[driver]] = await connection.query("SELECT id, first_name, last_name, COALESCE(employment_type, 'EMPLOYEE') AS employment_type, warehouse_id FROM um_users WHERE id = ? AND role_id = 7 AND is_active = 1 FOR UPDATE", [driverId]);
+    const [[driver]] = await connection.query(
+      "SELECT id, first_name, last_name, COALESCE(employment_type, 'EMPLOYEE') AS employment_type, warehouse_id FROM um_users WHERE id = ? AND role_id = 7 AND is_active = 1 FOR UPDATE",
+      [driverId],
+    );
     if (!driver || Number(driver.warehouse_id) !== Number(warehouseId)) throw fail("ไม่พบข้อมูลคนขับหรือคลังสังกัด", 403);
     const contractor = driver.employment_type === "CONTRACTOR";
-    const [vehicles] = await connection.query(contractor
-      ? "SELECT id FROM mm_vehicles_contractor WHERE user_truck_id = ? AND is_deleted = 'N' ORDER BY id LIMIT 2 FOR UPDATE"
-      : "SELECT id FROM mm_vehicles WHERE id = ? AND warehouse_id = ? AND status = 'ACTIVE' AND is_deleted = 'N' FOR UPDATE", contractor ? [driverId] : [vehicleId, warehouseId]);
+    const [vehicles] = await connection.query(
+      contractor
+        ? "SELECT id FROM mm_vehicles_contractor WHERE user_truck_id = ? AND is_deleted = 'N' ORDER BY id LIMIT 2 FOR UPDATE"
+        : "SELECT id FROM mm_vehicles WHERE id = ? AND warehouse_id = ? AND status = 'ACTIVE' AND is_deleted = 'N' FOR UPDATE",
+      contractor ? [driverId] : [vehicleId, warehouseId],
+    );
     if (vehicles.length !== 1) throw fail("ไม่พบรถที่เลือกหรือรถไม่พร้อมใช้งาน", 409);
-    const [[last]] = await connection.query("SELECT COALESCE(MAX(CAST(RIGHT(truck_code, 4) AS UNSIGNED)), 0) AS last_no FROM tm_trucks WHERE truck_code LIKE ? AND CHAR_LENGTH(truck_code) = 11", [`${date}-%`]);
+    const [[last]] = await connection.query(
+      "SELECT COALESCE(MAX(CAST(RIGHT(truck_code, 4) AS UNSIGNED)), 0) AS last_no FROM tm_trucks WHERE truck_code LIKE ? AND CHAR_LENGTH(truck_code) = 11",
+      [`${date}-%`],
+    );
     const [products] = await connection.query(
       `SELECT product.serial_id, product.serial_no FROM tm_product_shippers product
        INNER JOIN tm_product_actived active ON active.serial_id = product.serial_id AND active.serial_no = product.serial_no
@@ -53,7 +63,21 @@ export async function acceptPickupJobs({ driverId, warehouseId, vehicleId, picku
     const sequence = Number(last.last_no) + 1;
     if (sequence > 9999) throw fail("เลขใบรถเต็มแล้ว", 409);
     const truckCode = `${date}-${String(sequence).padStart(4, "0")}`;
-    const [truck] = await connection.query(`INSERT INTO tm_trucks (truck_code, create_date, created_by, user_truck_id, driver_type, driver_name, vehicle_id, vehicle_contractor_id, status, warehouse_id, route_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'PICKUP_TRUCK', ?, ?)`, [truckCode, now, driverId, driverId, contractor ? "CONTRACTOR" : "EMPLOYEE", [driver.first_name, driver.last_name].filter(Boolean).join(" ") || null, contractor ? null : vehicles[0].id, contractor ? vehicles[0].id : null, warehouseId, routeId]);
+    const [truck] = await connection.query(
+      `INSERT INTO tm_trucks (truck_code, create_date, created_by, user_truck_id, driver_type, driver_name, vehicle_id, vehicle_contractor_id, status, warehouse_id, route_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'PICKUP_TRUCK', ?, ?)`,
+      [
+        truckCode,
+        now,
+        driverId,
+        driverId,
+        contractor ? "CONTRACTOR" : "EMPLOYEE",
+        [driver.first_name, driver.last_name].filter(Boolean).join(" ") || null,
+        contractor ? null : vehicles[0].id,
+        contractor ? vehicles[0].id : null,
+        warehouseId,
+        routeId,
+      ],
+    );
     const [job] = await connection.query(
       "INSERT INTO tm_pickup_jobs (driver_id, truck_load_id, pickup_status, pickup_type, customer_id, shipper_id) VALUES (?, ?, 'ACCEPTED', ?, ?, ?)",
       [driverId, truck.insertId, pickupType, pickupType === "CUSTOMER" ? pickupId : null, pickupType === "SHIPPER" ? pickupId : null],
@@ -62,6 +86,7 @@ export async function acceptPickupJobs({ driverId, warehouseId, vehicleId, picku
       available.map((product) => [job.insertId, product.serial_id, product.serial_no]),
     ]);
     await syncTruckBoxCount(connection, truck.insertId);
+    await logPickupEvent(connection, { truckLoadId: truck.insertId, warehouseId, eventType: "ACCEPTED", actorId: driverId, note: `SN รับงาน ${available.length} รายการ` });
     await connection.commit();
     started = false;
     return { truck_load_id: truck.insertId, truck_code: truckCode };

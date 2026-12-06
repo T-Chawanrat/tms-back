@@ -1204,7 +1204,6 @@ export const deleteTruckLoad = async (req, res) => {
     connection = await db.getConnection();
     await connection.beginTransaction();
     transactionStarted = true;
-    const now = new Date();
 
     const [truckRows] = await connection.query(
       `
@@ -1236,129 +1235,6 @@ export const deleteTruckLoad = async (req, res) => {
     }
 
     await connection.query(
-      `
-        INSERT INTO tm_product_warehouses (
-          serial_id,
-          serial_no,
-          now_warehouse_id,
-          to_warehouse_id,
-          created_by,
-          created_date
-        )
-        SELECT
-          product_truck.serial_id,
-          product_truck.serial_no,
-          truck.warehouse_id,
-          COALESCE(receive_serial.to_warehouse_id, truck.to_warehouse_id),
-          ?,
-          ?
-        FROM tm_product_trucks product_truck
-        INNER JOIN tm_trucks truck
-          ON truck.id = product_truck.truck_load_id
-        LEFT JOIN tm_receive_serials receive_serial
-          ON receive_serial.serial_id = product_truck.serial_id
-          AND receive_serial.serial_no = product_truck.serial_no
-        WHERE product_truck.truck_load_id = ?
-      `,
-      [actorId, now, truckLoadId],
-    );
-
-    await connection.query(
-      `
-        INSERT INTO logs_product_warehouses (
-          product_warehouse_id,
-          serial_id,
-          serial_no,
-          event_type,
-          now_warehouse_id,
-          to_warehouse_id,
-          created_by,
-          created_date
-        )
-        SELECT
-          product_warehouse.id,
-          product_warehouse.serial_id,
-          product_warehouse.serial_no,
-          'RETURN_WH',
-          product_warehouse.now_warehouse_id,
-          product_warehouse.to_warehouse_id,
-          ?,
-          ?
-        FROM tm_product_warehouses product_warehouse
-        INNER JOIN tm_product_trucks product_truck
-          ON product_truck.serial_id = product_warehouse.serial_id
-          AND product_truck.serial_no = product_warehouse.serial_no
-        WHERE product_truck.truck_load_id = ?
-      `,
-      [actorId, now, truckLoadId],
-    );
-
-    await connection.query(
-      `
-        INSERT INTO logs_product_trucks (
-          product_truck_id,
-          serial_id,
-          serial_no,
-          event_type,
-          created_by,
-          user_truck_id,
-          driver_name,
-          truck_id,
-          truck_license_plate,
-          license_plate_province_id,
-          status,
-          truck_load_id,
-          is_dc_mismatch,
-          parcel_to_warehouse_id,
-          truck_to_warehouse_id,
-          created_date
-        )
-        SELECT
-          product_truck.id,
-          product_truck.serial_id,
-          product_truck.serial_no,
-          'UNLOAD_TK',
-          ?,
-          product_truck.user_truck_id,
-          COALESCE(product_truck.driver_name, truck.driver_name),
-          COALESCE(product_truck.truck_id, truck.vehicle_contractor_id),
-          ${truckVehicleSql.licensePlate},
-          ${truckVehicleSql.licensePlateProvinceId},
-          product_truck.status,
-          product_truck.truck_load_id,
-          CASE
-            WHEN receive_serial.to_warehouse_id IS NOT NULL
-              AND truck.to_warehouse_id IS NOT NULL
-              AND receive_serial.to_warehouse_id <> truck.to_warehouse_id
-            THEN 'Y'
-            ELSE 'N'
-          END,
-          receive_serial.to_warehouse_id,
-          truck.to_warehouse_id,
-          ?
-        FROM tm_product_trucks product_truck
-        INNER JOIN tm_trucks truck
-          ON truck.id = product_truck.truck_load_id
-        LEFT JOIN mm_vehicles vehicle
-          ON vehicle.id = product_truck.truck_id
-        LEFT JOIN mm_vehicles_contractor contractor_vehicle
-          ON contractor_vehicle.id = truck.vehicle_contractor_id
-        LEFT JOIN tm_receive_serials receive_serial
-          ON receive_serial.serial_id = product_truck.serial_id
-          AND receive_serial.serial_no = product_truck.serial_no
-        LEFT JOIN tm_product_warehouses product_warehouse
-          ON product_warehouse.id = (
-            SELECT MAX(product_warehouse_latest.id)
-            FROM tm_product_warehouses product_warehouse_latest
-            WHERE product_warehouse_latest.serial_id = product_truck.serial_id
-              AND product_warehouse_latest.serial_no = product_truck.serial_no
-          )
-        WHERE product_truck.truck_load_id = ?
-      `,
-      [actorId, now, truckLoadId],
-    );
-
-    await connection.query(
       `DELETE FROM tm_truck_details WHERE truck_load_id = ?`,
       [truckLoadId],
     );
@@ -1383,7 +1259,7 @@ export const deleteTruckLoad = async (req, res) => {
     await connection.commit();
     transactionStarted = false;
 
-    return res.status(200).json({ success: true, message: "ลบใบปิดบรรทุกและคืนสินค้าเข้าคลังสำเร็จ" });
+    return res.status(200).json({ success: true, message: "ลบใบปิดบรรทุกสำเร็จ" });
   } catch (error) {
     if (connection && transactionStarted) await connection.rollback();
     console.error("deleteTruckLoad error:", error);

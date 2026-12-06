@@ -1,5 +1,25 @@
 import db from "../../config/db.js";
 
+export const getPickupLogs = async (_req, res) => {
+  try {
+    const [rows] = await db.query(`
+      SELECT pickup_log.*, truck.truck_code, warehouse.warehouse_name,
+             driver.first_name AS driver_first_name, driver.last_name AS driver_last_name,
+             creator.first_name AS created_by_first_name, creator.last_name AS created_by_last_name
+      FROM logs_pickup pickup_log
+      LEFT JOIN tm_trucks truck ON truck.id = pickup_log.truck_load_id
+      LEFT JOIN mm_warehouses_to warehouse ON warehouse.warehouse_id = pickup_log.warehouse_id
+      LEFT JOIN um_users driver ON driver.id = pickup_log.driver_id
+      LEFT JOIN um_users creator ON creator.id = pickup_log.created_by
+      ORDER BY pickup_log.created_at DESC, pickup_log.id DESC
+    `);
+    return res.json({ success: true, data: rows });
+  } catch (error) {
+    console.error("getPickupLogs error:", error);
+    return res.status(500).json({ success: false, message: "ไม่สามารถโหลดประวัติงานเข้ารับได้" });
+  }
+};
+
 export const getLabelPrintLogs = async (req, res) => {
   try {
     const [rows] = await db.query(`

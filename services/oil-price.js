@@ -1,50 +1,21 @@
-const OIL_PRICE_URL = "https://orapiweb.pttor.com/oilservice/OilPrice.asmx";
-
-const decodeXmlEntities = (value) => value
-  .replace(/&lt;/g, "<")
-  .replace(/&gt;/g, ">")
-  .replace(/&amp;/g, "&")
-  .replace(/&quot;/g, '"')
-  .replace(/&#39;/g, "'");
-
-const readXmlValue = (xml, tag) => {
-  const match = xml.match(new RegExp(`<${tag}>([\\s\\S]*?)</${tag}>`));
-  return match?.[1]?.trim() || null;
-};
+const OIL_PRICE_URL = "https://api.chnwt.dev/thai-oil-api/latest";
 
 export const getCurrentOilPrices = async () => {
-  const soapBody = `<?xml version="1.0" encoding="utf-8"?>
-    <soap:Envelope xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/">
-      <soap:Body>
-        <CurrentOilPrice xmlns="http://www.pttor.com"><Language>TH</Language></CurrentOilPrice>
-      </soap:Body>
-    </soap:Envelope>`;
+  const response = await fetch(OIL_PRICE_URL, { signal: AbortSignal.timeout(10000) });
+  if (!response.ok) throw new Error(`Thai Oil API returned ${response.status}`);
 
-  const response = await fetch(OIL_PRICE_URL, {
-    method: "POST",
-    headers: {
-      "Content-Type": "text/xml; charset=utf-8",
-      SOAPAction: '"https://orapiweb.pttor.com/CurrentOilPrice"',
-    },
-    body: soapBody,
-  });
+  const data = await response.json();
+  const station = data?.response?.stations?.ptt;
+  if (data?.status !== "success" || !station || typeof station !== "object") {
+    throw new Error("Thai Oil API response is invalid");
+  }
 
-  if (!response.ok) throw new Error(`PTT OilPrice returned ${response.status}`);
+  const priceDate = typeof data.response.date === "string" ? data.response.date : null;
+  const items = Object.values(station)
+    .filter((fuel) => fuel && typeof fuel.name === "string" && fuel.name.trim() &&
+      typeof fuel.price === "string" && fuel.price.trim() && Number.isFinite(Number(fuel.price)))
+    .map((fuel) => ({ product: fuel.name.trim(), price: Number(fuel.price), priceDate }));
 
-  const soapXml = await response.text();
-  const resultMatch = soapXml.match(/<CurrentOilPriceResult[^>]*>([\s\S]*?)<\/CurrentOilPriceResult>/);
-  if (!resultMatch) throw new Error("PTT OilPrice response is invalid");
-
-  const fuelXml = decodeXmlEntities(resultMatch[1]);
-  const items = [...fuelXml.matchAll(/<FUEL>([\s\S]*?)<\/FUEL>/g)]
-    .map((match) => ({
-      product: readXmlValue(match[1], "PRODUCT"),
-      price: Number(readXmlValue(match[1], "PRICE")),
-      priceDate: readXmlValue(match[1], "PRICE_DATE"),
-    }))
-    .filter((item) => item.product && Number.isFinite(item.price));
-
-  if (!items.length) throw new Error("PTT OilPrice has no fuel data");
-
-  return { updatedAt: items[0].priceDate, items };
+  if (!items.length) throw new Error("Thai Oil API has no PTT fuel data");
+  return { updatedAt: priceDate, items };
 };

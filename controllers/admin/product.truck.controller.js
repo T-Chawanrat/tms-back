@@ -96,6 +96,11 @@ export const getProductTrucks = async (req, res) => {
           receive_serial.receive_code,
           receive_serial.customer_id,
           customer.name AS customer_name,
+          ${requestedScope === "PICKUP" ? `(SELECT pickup.pickup_name FROM tm_pickup_job_details pickup_detail
+            INNER JOIN vw_pickup_job pickup ON pickup.pickup_job_id = pickup_detail.pickup_job_id
+            WHERE pickup.truck_load_id = product_truck.truck_load_id
+              AND pickup_detail.serial_id = product_truck.serial_id AND pickup_detail.serial_no = product_truck.serial_no
+            ORDER BY pickup.pickup_job_id DESC LIMIT 1)` : "NULL"} AS pickup_name,
           truck.truck_code,
           truck.create_date AS truck_create_date,
           truck.driver_type,

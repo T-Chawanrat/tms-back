@@ -7,6 +7,7 @@ import {
   getProductWarehouseLogs,
   getReceiveCreateLogs,
   getReceiveImports,
+  getPickupLogs,
 } from "../../controllers/admin/log.controller.js";
 import { auth } from "../../middlewares/auth.js";
 
@@ -18,5 +19,6 @@ router.get("/delivery-trucks", auth, getDeliveryTruckLogs);
 router.get("/product-warehouses", auth, getProductWarehouseLogs);
 router.get("/receive-create", auth, getReceiveCreateLogs);
 router.get("/receive-imports", auth, getReceiveImports);
+router.get("/pickup", auth, getPickupLogs);
 
 export default router;

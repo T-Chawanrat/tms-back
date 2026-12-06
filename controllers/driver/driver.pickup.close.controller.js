@@ -5,6 +5,7 @@ import db from "../../config/db.js";
 import { toNumberOrNull } from "../../utils/input.js";
 import { parseLocation } from "../../utils/location.js";
 import { saveDriverProductTransactionFromLast } from "../../services/driver/driver.product-transaction.js";
+import { logPickupEvent } from "../../services/pickup-log.js";
 
 const uploadsDirectory = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../uploads");
 const fail = (message, status) => Object.assign(new Error(message), { status });
@@ -116,6 +117,7 @@ export const closePickupTruck = async (req, res) => {
         });
       }
     }
+    await logPickupEvent(connection, { truckLoadId: truckId, warehouseId: truck.warehouse_id, eventType: "TRUCK_CLOSED", actorId: driverId, note: `SN ขึ้นรถ ${products.length} รายการ` });
     await connection.commit();
     started = false;
     return res.json({ success: true, message: "ปิดบรรทุกสำเร็จ", data: { truck_code: truckCode, file_path: url } });

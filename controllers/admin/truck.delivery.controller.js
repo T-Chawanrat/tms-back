@@ -1136,7 +1136,6 @@ export const deleteDeliveryTruck = async (req, res) => {
     connection = await db.getConnection();
     await connection.beginTransaction();
     transactionStarted = true;
-    const now = new Date();
 
     const [truckRows] = await connection.query(
       `
@@ -1171,65 +1170,6 @@ export const deleteDeliveryTruck = async (req, res) => {
       return res.status(409).json({ success: false, message: "ไม่สามารถลบใบรถกระจายได้ เนื่องจากยังมีสินค้าอยู่บนรถ" });
     }
 
-    const [products] = await connection.query(
-      `
-        SELECT
-          product_truck.id, product_truck.serial_id, product_truck.serial_no,
-          product_truck.resend_date, product_truck.user_truck_id,
-          product_truck.driver_name, product_truck.truck_id, product_truck.status,
-          product_truck.route_id, receive_serial.to_warehouse_id
-        FROM tm_product_trucks product_truck
-        LEFT JOIN tm_receive_serials receive_serial
-          ON receive_serial.serial_id = product_truck.serial_id
-          AND receive_serial.serial_no = product_truck.serial_no
-        WHERE product_truck.truck_load_id = ?
-          AND product_truck.status = 'LOADED'
-        FOR UPDATE
-      `,
-      [truckLoadId],
-    );
-
-    for (const product of products) {
-      const [warehouseResult] = await connection.query(
-        `
-          INSERT INTO tm_product_warehouses (
-            serial_id, serial_no, now_warehouse_id, to_warehouse_id,
-            route_id, resend_date, created_by, created_date
-          )
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-        `,
-        [product.serial_id, product.serial_no, truck.warehouse_id, product.to_warehouse_id, product.route_id, product.resend_date, actorId, now],
-      );
-
-      await insertProductWarehouseLog(connection, {
-        product_warehouse_id: warehouseResult.insertId,
-        serial_id: product.serial_id,
-        serial_no: product.serial_no,
-        event_type: "RETURN_WH",
-        now_warehouse_id: truck.warehouse_id,
-        to_warehouse_id: product.to_warehouse_id,
-        created_by: actorId,
-        created_date: now,
-      });
-
-      await insertProductTruckLog(connection, {
-        product_truck_id: product.id,
-        serial_id: product.serial_id,
-        serial_no: product.serial_no,
-        event_type: "UNLOAD_DT",
-        created_by: actorId,
-        user_truck_id: product.user_truck_id,
-        driver_name: product.driver_name,
-        truck_id: product.truck_id,
-        status: product.status,
-        truck_load_id: truckLoadId,
-        is_dc_mismatch: "N",
-        parcel_to_warehouse_id: product.to_warehouse_id,
-        truck_to_warehouse_id: null,
-        created_date: now,
-      });
-    }
-
     await connection.query(`DELETE FROM tm_truck_details WHERE truck_load_id = ?`, [truckLoadId]);
     await connection.query(`DELETE FROM tm_product_trucks WHERE truck_load_id = ? AND status = 'LOADED'`, [truckLoadId]);
     await connection.query(`UPDATE tm_trucks SET is_deleted = 'Y', deleted_by = ? WHERE id = ?`, [actorId, truckLoadId]);
@@ -1237,7 +1177,7 @@ export const deleteDeliveryTruck = async (req, res) => {
     await connection.commit();
     transactionStarted = false;
 
-    res.json({ success: true, message: "ลบใบรถกระจายและคืนสินค้าเข้าคลังสำเร็จ" });
+    res.json({ success: true, message: "ลบใบรถกระจายสำเร็จ" });
   } catch (error) {
     if (connection && transactionStarted) await connection.rollback();
     console.error("deleteDeliveryTruck error:", error);
