@@ -34,7 +34,7 @@ const createPickupReceiveDraft = async ({ batchId, serialNo, warehouseId, actorI
         WHERE product_truck.serial_no = ?
           AND product_truck.status = 'PICKUP'
           AND truck.warehouse_id = ?
-          AND truck.status = 'PICKUP_TRUCK'
+          AND truck.status IN ('PICKUP_TRUCK', 'RETURN_TRUCK')
           AND truck.is_close = 'Y'
           AND truck.is_go = 'Y'
           AND COALESCE(truck.is_deleted, 'N') = 'N'
@@ -168,7 +168,7 @@ export const getPickupReceiveSerials = async (req, res) => {
         LEFT JOIN mm_warehouses_to warehouse_from
           ON warehouse_from.warehouse_id = truck.warehouse_id
         WHERE truck.warehouse_id = ?
-          AND truck.status = 'PICKUP_TRUCK'
+          AND truck.status IN ('PICKUP_TRUCK', 'RETURN_TRUCK')
           AND truck.is_close = 'Y'
           AND truck.is_go = 'Y'
           AND COALESCE(truck.is_deleted, 'N') = 'N'
@@ -302,7 +302,7 @@ export const createPickupReceive = async (req, res) => {
         WHERE product_truck.serial_no IN (${placeholders})
           AND product_truck.status = 'PICKUP'
           AND truck.warehouse_id = ?
-          AND truck.status = 'PICKUP_TRUCK'
+          AND truck.status IN ('PICKUP_TRUCK', 'RETURN_TRUCK')
           AND truck.is_close = 'Y'
           AND truck.is_go = 'Y'
           AND COALESCE(truck.is_deleted, 'N') = 'N'
@@ -340,7 +340,10 @@ export const createPickupReceive = async (req, res) => {
       return res.status(409).json({ success: false, message: "พบ Serial No ที่อยู่ในคลังแล้ว" });
     }
     const [lastRows] = await connection.query(
-      `SELECT serial_id, serial_no FROM tm_product_transactions_last WHERE serial_no IN (${placeholders}) FOR UPDATE`,
+      `SELECT transaction_last.serial_id, transaction_last.serial_no
+       FROM tm_product_transactions_last transaction_last
+       INNER JOIN tm_product_actived active ON active.serial_id = transaction_last.serial_id AND active.serial_no = transaction_last.serial_no
+       WHERE transaction_last.serial_no IN (${placeholders}) FOR UPDATE`,
       serialNos,
     );
     const expectedPairs = new Set(productRows.map((row) => JSON.stringify([row.serial_id, row.serial_no])));
@@ -381,7 +384,7 @@ export const createPickupReceive = async (req, res) => {
         WHERE product_truck.serial_no IN (${placeholders})
           AND truck.warehouse_id = ?
           AND product_truck.status = 'PICKUP'
-          AND truck.status = 'PICKUP_TRUCK'
+          AND truck.status IN ('PICKUP_TRUCK', 'RETURN_TRUCK')
           AND truck.is_close = 'Y' AND truck.is_go = 'Y'
           AND COALESCE(truck.is_deleted, 'N') = 'N'
       `,
@@ -398,7 +401,7 @@ export const createPickupReceive = async (req, res) => {
           product_warehouse.id,
           product_warehouse.serial_id,
           product_warehouse.serial_no,
-          'RECEIVE_PICKUP',
+          CASE WHEN EXISTS (SELECT 1 FROM tm_product_trucks return_product JOIN tm_trucks return_truck ON return_truck.id=return_product.truck_load_id WHERE return_product.serial_id=product_warehouse.serial_id AND return_product.serial_no=product_warehouse.serial_no AND return_truck.status='RETURN_TRUCK') THEN 'RECEIVE_RO' ELSE 'RECEIVE_PICKUP' END,
           product_warehouse.now_warehouse_id,
           product_warehouse.to_warehouse_id,
           ?,
@@ -425,7 +428,7 @@ export const createPickupReceive = async (req, res) => {
           product_truck.id,
           product_truck.serial_id,
           product_truck.serial_no,
-          'UNLOAD_PU',
+          CASE WHEN truck.status='RETURN_TRUCK' THEN 'UNLOAD_RO' ELSE 'UNLOAD_PU' END,
           ?,
           product_truck.user_truck_id,
           COALESCE(product_truck.driver_name, truck.driver_name),
@@ -455,7 +458,7 @@ export const createPickupReceive = async (req, res) => {
         WHERE product_truck.serial_no IN (${placeholders})
           AND truck.warehouse_id = ?
           AND product_truck.status = 'PICKUP'
-          AND truck.status = 'PICKUP_TRUCK'
+          AND truck.status IN ('PICKUP_TRUCK', 'RETURN_TRUCK')
           AND truck.is_close = 'Y' AND truck.is_go = 'Y'
           AND COALESCE(truck.is_deleted, 'N') = 'N'
       `,
@@ -476,7 +479,7 @@ export const createPickupReceive = async (req, res) => {
         SET detail.is_receive = 'Y', detail.receive_by = ?, detail.receive_date = ?
         WHERE product_truck.serial_no IN (${placeholders})
           AND product_truck.status = 'PICKUP'
-          AND truck.warehouse_id = ? AND truck.status = 'PICKUP_TRUCK'
+          AND truck.warehouse_id = ? AND truck.status IN ('PICKUP_TRUCK', 'RETURN_TRUCK')
           AND truck.is_close = 'Y' AND truck.is_go = 'Y'
           AND COALESCE(truck.is_deleted, 'N') = 'N'
       `,
@@ -563,7 +566,7 @@ export const createPickupReceive = async (req, res) => {
         WHERE product_truck.serial_no IN (${placeholders})
           AND product_truck.status = 'PICKUP'
           AND truck.warehouse_id = ?
-          AND truck.status = 'PICKUP_TRUCK'
+          AND truck.status IN ('PICKUP_TRUCK', 'RETURN_TRUCK')
           AND truck.is_close = 'Y' AND truck.is_go = 'Y'
           AND COALESCE(truck.is_deleted, 'N') = 'N'
       `,
@@ -576,7 +579,7 @@ export const createPickupReceive = async (req, res) => {
       const truckPlaceholders = truckLoadIds.map(() => "?").join(", ");
 
       const [completedTrucks] = await connection.query(
-        `SELECT truck.id FROM tm_trucks truck
+        `SELECT truck.id, truck.status FROM tm_trucks truck
          WHERE truck.id IN (${truckPlaceholders}) AND truck.warehouse_id = ?
            AND COALESCE(truck.is_completed, 'N') <> 'Y'
            AND NOT EXISTS (SELECT 1 FROM tm_product_trucks product WHERE product.truck_load_id = truck.id)
@@ -617,7 +620,7 @@ export const createPickupReceive = async (req, res) => {
       );
 
       for (const truck of completedTrucks) {
-        await logPickupEvent(connection, { truckLoadId: truck.id, warehouseId, eventType: "WH_RECEIVED", actorId });
+        if (truck.status === "PICKUP_TRUCK") await logPickupEvent(connection, { truckLoadId: truck.id, warehouseId, eventType: "WH_RECEIVED", actorId });
       }
 
     }

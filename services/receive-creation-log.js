@@ -1,7 +1,7 @@
 import { buildInsertSql } from "../utils/sql.js";
 import { cleanText, toNumberOrNull, toNumberOrZero } from "../utils/input.js";
 
-const RECEIVE_CREATION_SOURCE_TYPES = new Set(["WEB", "IMPORT"]);
+const RECEIVE_CREATION_SOURCE_TYPES = new Set(["WEB", "IMPORT", "RETURN"]);
 
 export const insertReceiveCreationLog = async ({
   conn,
@@ -28,7 +28,7 @@ export const insertReceiveCreationLog = async ({
   }
 
   if (!RECEIVE_CREATION_SOURCE_TYPES.has(cleanSourceType)) {
-    throw new Error("source_type must be WEB or IMPORT");
+    throw new Error("source_type must be WEB, IMPORT or RETURN");
   }
 
   const [userRows] = await conn.query(

@@ -64,6 +64,21 @@ const logDeliveryFailures = async (connection, { driverId, bill, serialPairs, no
     [driverId, now, ...serialPairs.flatMap((pair) => [pair.serialId, pair.serialNo]), driverId, bill.receive_business_id, bill.receive_walkin_id],
   );
   if (result.affectedRows !== serialPairs.length) throw inputError("พบ SN ที่ไม่ได้อยู่ในงานนำจ่ายของบิลนี้", 409);
+  for (const { serialId, serialNo } of serialPairs) {
+    await connection.query(
+      `INSERT INTO tm_driver_return_items (serial_id, serial_no, driver_id, return_type, return_status, created_at)
+       VALUES (?, ?, ?, 'FAILED_DELIVERY', 'PENDING', ?)
+       ON DUPLICATE KEY UPDATE id = id`,
+      [serialId, serialNo, driverId, now],
+    );
+    const [[pending]] = await connection.query(
+      `SELECT id FROM tm_driver_return_items
+       WHERE serial_id = ? AND serial_no = ? AND driver_id = ?
+         AND return_type = 'FAILED_DELIVERY' AND return_status = 'PENDING' FOR UPDATE`,
+      [serialId, serialNo, driverId],
+    );
+    if (!pending) throw inputError(`SN ${serialNo} มีรายการรอคืนที่ไม่ตรงกับงานของคุณ`, 409);
+  }
 };
 
 const requireDriverBill = async (connection, { driverId, receiveBusinessId = null, receiveWalkinId = null }) => {

@@ -1,7 +1,6 @@
 import express from "express";
-
-import { getDriverFailedProducts, returnDriverProducts } from "../../controllers/driver/driver.return.controller.js";
 import { auth } from "../../middlewares/auth.js";
+import { getDriverFailedProducts, returnDriverProducts } from "../../controllers/driver/driver.return-warehouse.controller.js";
 
 const router = express.Router();
 

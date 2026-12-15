@@ -12,6 +12,7 @@ export const insertInitialProductTransactions = async ({
   receiveId,
   createdBy,
   now,
+  sourceType = null,
   createError = createTransactionError,
 }) => {
   const cleanReceiveId = toNumberOrNull(receiveId);
@@ -64,11 +65,12 @@ export const insertInitialProductTransactions = async ({
         LEFT JOIN mm_warehouses_to warehouse
           ON warehouse.warehouse_id = actor.warehouse_id
         WHERE receive_serial.receive_business_id = ?
+          ${sourceType ? "AND receive_serial.source_type = ?" : ""}
           AND receive_serial.serial_id IS NOT NULL
           AND receive_serial.serial_no IS NOT NULL
           AND COALESCE(receive_serial.item_is_deleted, 'N') = 'N'
       `,
-      [now, ...(includeCreatedDate ? [now] : []), ...dataPeriodParams, cleanCreatedBy, cleanReceiveId],
+      [now, ...(includeCreatedDate ? [now] : []), ...dataPeriodParams, cleanCreatedBy, cleanReceiveId, ...(sourceType ? [sourceType] : [])],
     );
   };
 

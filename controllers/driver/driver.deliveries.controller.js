@@ -196,6 +196,7 @@ export const getDriverDeliveries = async (req, res) => {
        LEFT JOIN tm_receive_import_head import_head ON rs.source_type = 'IMPORT' AND import_head.receive_id = rs.receive_business_id
        WHERE truck.user_truck_id = ? AND truck.warehouse_id = ?
          AND truck.status = 'DC_TRUCK' AND truck.is_close = 'Y' AND truck.is_go = 'Y'
+         AND UPPER(COALESCE(rs.receive_code, '')) NOT LIKE 'RO-%'
          AND COALESCE(truck.is_deleted, 'N') = 'N'
          AND ((product.status = 'IN_TRANSIT' AND active.serial_id IS NOT NULL)
            OR (product.status = 'DELIVERED' AND active.serial_id IS NULL AND close_status.serial_id IS NOT NULL))
@@ -276,6 +277,7 @@ export const completeDriverDeliveries = async (req, res) => {
        LEFT JOIN mm_vehicles_contractor contractor_vehicle ON contractor_vehicle.id = truck.vehicle_contractor_id
        WHERE (product.serial_id, product.serial_no) IN (${placeholders}) AND product.status = 'IN_TRANSIT'
          AND truck.user_truck_id = ? AND truck.warehouse_id = ? AND truck.status = 'DC_TRUCK'
+         AND UPPER(COALESCE(rs.receive_code, '')) NOT LIKE 'RO-%'
          AND truck.is_close = 'Y' AND truck.is_go = 'Y' AND COALESCE(truck.is_deleted, 'N') = 'N'
          AND (rs.item_is_deleted IS NULL OR rs.item_is_deleted = '' OR rs.item_is_deleted = '0' OR LOWER(rs.item_is_deleted) IN ('false', 'n', 'no'))
        FOR UPDATE`,

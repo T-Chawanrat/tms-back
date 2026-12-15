@@ -94,6 +94,7 @@ export const getProductWarehouses = async (req, res) => {
           MAX(receive_serial.delivery_date) AS delivery_date,
           MAX(receive_serial.customer_id) AS customer_id,
           MAX(customer.name) AS customer_name,
+          MAX(receive_serial.shipper_name) AS shipper_name,
           MAX(receive_serial.recipient_id) AS recipient_id,
           MAX(receive_serial.recipient_name) AS recipient_name,
           MAX(receive_serial.recipient_code) AS recipient_code,

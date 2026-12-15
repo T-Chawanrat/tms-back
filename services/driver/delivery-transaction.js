@@ -57,6 +57,10 @@ for (const product of products) {
         [driverId, now, product.truck_load_id, ...pair],
       );
       await connection.query(`DELETE FROM tm_product_trucks WHERE id = ? AND serial_id = ? AND serial_no = ?`, [product.product_truck_id, ...pair]);
+      await connection.query(
+        "UPDATE tm_driver_return_items SET return_status = 'CANCELLED' WHERE serial_id = ? AND serial_no = ? AND return_type = 'FAILED_DELIVERY' AND return_status = 'PENDING'",
+        pair,
+      );
       await connection.query(`DELETE FROM tm_product_actived WHERE serial_id = ? AND serial_no = ?`, pair);
     }
     };

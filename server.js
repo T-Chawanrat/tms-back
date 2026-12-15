@@ -57,7 +57,8 @@ import driverDeliveryIssueRoutes from "./routes/driver/driver.delivery.issue.rou
 import driverDeliveryTruckRoutes from "./routes/driver/driver.delivery.truck.route.js";
 import driverMileageRoutes from "./routes/driver/driver.mileage.route.js";
 import driverPickupRoutes from "./routes/driver/driver.pickup.route.js";
-import driverReturnRoutes from "./routes/driver/driver.return.route.js";
+import driverReturnWarehouseRoutes from "./routes/driver/driver.return-warehouse.route.js";
+import driverReturnTruckRoutes from "./routes/driver/driver.return-truck.route.js";
 import driverTruckRoutes from "./routes/driver/driver.truck.route.js";
 import { error } from "./middlewares/error.js";
 import { initializeSocketServer } from "./services/realtime/socket.js";
@@ -130,7 +131,8 @@ app.use("/driver/deliveries", driverDeliveriesRoutes);
 app.use("/driver/mileage", driverMileageRoutes);
 app.use("/driver/pickups", driverPickupRoutes);
 app.use("/driver/delivery-issues", driverDeliveryIssueRoutes);
-app.use("/driver/returns", driverReturnRoutes);
+app.use("/driver/returns", driverReturnWarehouseRoutes);
+app.use("/driver/returns", driverReturnTruckRoutes);
 app.use("/driver", driverAuthRoute);
 
 app.use(error);

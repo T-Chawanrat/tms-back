@@ -25,18 +25,12 @@ export const getDriverFailedProducts = async (req, res) => {
        FROM tm_product_trucks product
        INNER JOIN tm_trucks truck ON truck.id = product.truck_load_id
        INNER JOIN tm_product_actived active ON active.serial_id = product.serial_id AND active.serial_no = product.serial_no
+       INNER JOIN tm_driver_return_items pending ON pending.serial_id = product.serial_id AND pending.serial_no = product.serial_no
+         AND pending.driver_id = truck.user_truck_id AND pending.return_type = 'FAILED_DELIVERY' AND pending.return_status = 'PENDING'
        LEFT JOIN tm_receive_serials receive_serial ON receive_serial.serial_id = product.serial_id AND receive_serial.serial_no = product.serial_no
        WHERE product.status = 'IN_TRANSIT'
          AND truck.user_truck_id = ? AND truck.status = 'DC_TRUCK' AND truck.is_close = 'Y' AND truck.is_go = 'Y'
          AND COALESCE(truck.is_deleted, 'N') = 'N'
-         AND EXISTS (
-           SELECT 1
-           FROM logs_product_trucks truck_log
-           WHERE truck_log.product_truck_id = product.id
-             AND truck_log.serial_id = product.serial_id
-             AND truck_log.serial_no = product.serial_no
-             AND truck_log.event_type = 'DELIVERY_FAILED'
-         )
        ORDER BY product.serial_no ASC`,
       [driverId],
     );
@@ -58,18 +52,20 @@ export const returnDriverProducts = async (req, res) => {
     await connection.beginTransaction();
     const now = new Date();
     const [products] = await connection.query(
-      `SELECT product.id AS product_truck_id, product.truck_load_id, product.serial_id, product.serial_no,
+      `SELECT product.id AS product_truck_id, pending.id AS return_item_id, product.truck_load_id, product.serial_id, product.serial_no,
               product.user_truck_id, COALESCE(product.driver_name, truck.driver_name) AS driver_name,
               product.truck_id, product.route_id AS parcel_route_id, product.resend_date,
               truck.warehouse_id AS return_warehouse_id, driver.warehouse_id AS current_warehouse_id,
               truck.to_warehouse_id AS truck_to_warehouse_id,
-              truck.route_id AS truck_route_id, receive_serial.to_warehouse_id AS parcel_to_warehouse_id,
+              truck.route_id AS truck_route_id, receive_serial.to_warehouse_id AS parcel_to_warehouse_id, receive_serial.is_returned, receive_serial.receive_code,
               ${truckVehicleSql.licensePlate} AS truck_license_plate,
               ${truckVehicleSql.licensePlateProvinceId} AS license_plate_province_id
        FROM tm_product_trucks product
        INNER JOIN tm_trucks truck ON truck.id = product.truck_load_id
        INNER JOIN um_users driver ON driver.id = truck.user_truck_id
        INNER JOIN tm_product_actived active ON active.serial_id = product.serial_id AND active.serial_no = product.serial_no
+       INNER JOIN tm_driver_return_items pending ON pending.serial_id = product.serial_id AND pending.serial_no = product.serial_no
+         AND pending.driver_id = truck.user_truck_id AND pending.return_type = 'FAILED_DELIVERY' AND pending.return_status = 'PENDING'
        INNER JOIN tm_receive_serials receive_serial ON receive_serial.serial_id = product.serial_id AND receive_serial.serial_no = product.serial_no
        LEFT JOIN mm_vehicles vehicle ON vehicle.id = product.truck_id
        LEFT JOIN mm_vehicles_contractor contractor_vehicle ON contractor_vehicle.id = truck.vehicle_contractor_id
@@ -136,12 +132,17 @@ export const returnDriverProducts = async (req, res) => {
         connection,
         serialId: product.serial_id,
         serialNo: product.serial_no,
-        statusMessage: "จัดส่งไม่ได้ จัดส่งใหม่ในวันถัดไป",
-        statusId: 11,
+        statusMessage: product.is_returned === "Y" && product.receive_code?.startsWith("RO-") ? "จัดส่งไม่ได้ และส่งกลับต้นทาง" : "จัดส่งไม่ได้ จัดส่งใหม่ในวันถัดไป",
+        statusId: product.is_returned === "Y" && product.receive_code?.startsWith("RO-") ? 10 : 11,
         warehouseId: product.current_warehouse_id,
         driverId,
         now,
       });
+      const [updatedReturn] = await connection.query(
+        "UPDATE tm_driver_return_items SET return_status = 'RETURNED' WHERE id = ? AND return_status = 'PENDING'",
+        [product.return_item_id],
+      );
+      if (updatedReturn.affectedRows !== 1) throw inputError(`รายการคืนคลังของ SN ${product.serial_no} เปลี่ยนแปลงแล้ว`, 409);
       await connection.query(`DELETE FROM tm_product_trucks WHERE id = ? AND serial_id = ? AND serial_no = ?`, [product.product_truck_id, product.serial_id, product.serial_no]);
     }
 
