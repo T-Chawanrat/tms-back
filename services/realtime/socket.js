@@ -195,3 +195,4 @@ export const emitTruckloadScanUpdated = (truckLoadId, actorId) =>
 
 export const emitDeliveryTruckScanUpdated = (truckLoadId, actorId) =>
   emitTruckScanUpdate("delivery-truck-scan", "delivery-truck-scan:updated", truckLoadId, actorId);
+

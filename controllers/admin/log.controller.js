@@ -1,5 +1,36 @@
 import db from "../../config/db.js";
 
+export async function getMoveUnloadLogs(req, res) {
+  try {
+    const [allowed] = await db.query(
+      `SELECT 1 FROM um_users u
+       LEFT JOIN um_permissions p ON p.permission_code = 'LOG_MOVE_UNLOAD'
+       LEFT JOIN um_role_permissions rp ON rp.role_id = u.role_id AND rp.permission_id = p.id
+       LEFT JOIN um_user_permissions up ON up.user_id = u.id AND up.permission_id = p.id
+       WHERE u.id = ? AND (u.role_id = 1 OR COALESCE(up.is_allowed, rp.permission_id IS NOT NULL) = 1)
+       LIMIT 1`,
+      [req.user.id],
+    );
+    if (!allowed.length) return res.status(403).json({ message: "ไม่มีสิทธิ์ดูประวัติดึงสินค้าลงจากรถ" });
+
+    const [rows] = await db.query(`
+      SELECT m.serial_no, m.created_name, m.reason, m.created_date, m.truck_code,
+             COALESCE(NULLIF(TRIM(m.previous_driver_name), ''), CONCAT('ID ', m.previous_driver_id)) AS previous_driver_name,
+             m.previous_license_plate, m.previous_status_message,
+             COALESCE(src.warehouse_name, m.from_warehouse_id) AS from_warehouse_name,
+             COALESCE(dst.warehouse_name, m.to_warehouse_id) AS to_warehouse_name
+      FROM logs_move_unload m
+      LEFT JOIN mm_warehouses_to src ON src.warehouse_id = m.from_warehouse_id
+      LEFT JOIN mm_warehouses_to dst ON dst.warehouse_id = m.to_warehouse_id
+      ORDER BY m.created_date DESC, m.id DESC
+    `);
+    return res.json({ success: true, data: rows });
+  } catch (error) {
+    console.error("getMoveUnloadLogs error:", error);
+    return res.status(500).json({ message: "ไม่สามารถโหลดประวัติดึงสินค้าลงจากรถได้" });
+  }
+}
+
 export const getPickupLogs = async (_req, res) => {
   try {
     const [rows] = await db.query(`

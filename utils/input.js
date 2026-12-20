@@ -75,6 +75,12 @@ export const cleanTel = (tel) => {
     .replace(/^66/, "0");
 };
 
+// ตรวจเบอร์จากไฟล์ Import ตามกติกาหน้าพรีวิว ก่อนแปลงรหัสประเทศ
+export const isValidThaiPhone = (value) => {
+  const digits = String(value ?? "").replace(/\D/g, "");
+  return /^0\d{8,9}$/.test(digits);
+};
+
 // ใช้ตรวจ format เบอร์โทร เช่น user, customer, shipper, recipient
 export const isValidTel = (value, { required = false } = {}) => {
   const phone = String(value ?? "").trim();

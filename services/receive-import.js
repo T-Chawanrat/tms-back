@@ -3,7 +3,7 @@
 import xlsx from "xlsx";
 import { formatReceiveCodeDate, padRunningNumber } from "../utils/code.js";
 import { buildInsertSql } from "../utils/sql.js";
-import { cleanTel, cleanText, toNumberOrNull, toNumberOrZero, toYN } from "../utils/input.js";
+import { cleanTel, cleanText, isValidThaiPhone, toNumberOrNull, toNumberOrZero } from "../utils/input.js";
 import { createActiveProductSerialOrThrow } from "./product-active.js";
 import { insertInitialProductTransactions } from "./product-transaction.js";
 
@@ -43,14 +43,6 @@ const cleanOptionalCode = (value) => {
   return code || null;
 };
 
-const normalizeYN = (value) => {
-  const raw = String(value ?? "").trim();
-
-  if (!raw) return null;
-
-  return toYN(raw);
-};
-
 const isYN = (value, expected) => {
   return (
     String(value ?? "")
@@ -81,19 +73,22 @@ export const normalizeImportRow = (row, rowIndex, enablePickup = false) => {
     send_date: cleanOptionalText(row.SEND_DATE),
 
     shipper_code: cleanOptionalCode(row.SHIPPER_CODE),
+    recipient_code: cleanOptionalCode(row.RECIPIENT_CODE),
 
     recipient_name: cleanOptionalText(row.RECIPIENT_NAME),
     recipient_tel: cleanTel(row.RECIPIENT_TEL) || null,
+    recipient_tel_valid: isValidThaiPhone(row.RECIPIENT_TEL),
     recipient_address: cleanOptionalText(row.RECIPIENT_ADDRESS),
     recipient_zipcode: cleanOptionalCode(row.RECIPIENT_ZIPCODE),
 
-    is_document_return: normalizeYN(row.IS_DOCUMENT_RETURN),
+    is_document_return: String(row.IS_DOCUMENT_RETURN ?? "").trim().toUpperCase() || "N",
     document_return_code: cleanOptionalCode(row.DOCUMENT_RETURN_CODE),
 
     payment_type_id: toNumberOrNull(row.PAYMENT_TYPE_ID),
 
-    is_cod: normalizeYN(row.IS_COD),
-    cod: toNumberOrZero(row.COD),
+    is_cod: String(row.IS_COD ?? "").trim().toUpperCase() || "N",
+    cod_input: String(row.COD ?? "").trim(),
+    cod: toNumberOrZero(String(row.COD ?? "").trim().replace(/^(\d{1,3}(?:,\d{3})+)(\.\d+)?$/, (_, whole, decimal = "") => whole.replace(/,/g, "") + decimal)),
     pickup: enablePickup ? String(row.PICKUP ?? "").trim().toUpperCase() : "N",
 
     note: cleanOptionalText(row.NOTE),
@@ -109,7 +104,7 @@ export const normalizeImportRow = (row, rowIndex, enablePickup = false) => {
     length: toNumberOrNull(row.LENGTH),
     q: toNumberOrNull(row.Q),
 
-    is_serial_no: normalizeYN(row.IS_SERIAL_NO),
+    is_serial_no: String(row.IS_SERIAL_NO ?? "").trim().toUpperCase(),
     serial_no: cleanOptionalCode(row.SERIAL_NO),
   };
 };
@@ -195,6 +190,13 @@ export const groupRowsByNoBill = (rows) => {
 export const validateImportHeadRow = (row) => {
   if (!row.no_bill) return `แถว ${row.row_no}: ไม่พบ NO_BILL`;
 
+  if (!["N", "Y"].includes(row.is_cod)) return `แถว ${row.row_no}: IS_COD ต้องเป็น N หรือ Y`;
+  if (row.is_cod === "N" && row.cod_input) {
+    const value = row.cod_input.replace(/^(\d{1,3}(?:,\d{3})+)(\.\d+)?$/, (_, whole, decimal = "") => whole.replace(/,/g, "") + decimal);
+    if (!Number.isFinite(Number(value)) || Number(value) !== 0) return `แถว ${row.row_no}: IS_COD = N ต้องไม่มียอด COD`;
+  }
+  if (!["N", "Y"].includes(row.is_document_return)) return `แถว ${row.row_no}: IS_DOCUMENT_RETURN ต้องเป็น N หรือ Y`;
+
   if (!["N", "CUSTOMER", "SHIPPER"].includes(row.pickup)) return `แถว ${row.row_no}: PICKUP ต้องเป็น N, CUSTOMER หรือ SHIPPER`;
 
   if (!row.send_date) return `แถว ${row.row_no}: ไม่พบ SEND_DATE`;
@@ -204,10 +206,13 @@ export const validateImportHeadRow = (row) => {
   }
 
   if (!row.shipper_code) return `แถว ${row.row_no}: ไม่พบ SHIPPER_CODE`;
+  if (!row.recipient_code) return `แถว ${row.row_no}: ไม่พบ RECIPIENT_CODE`;
 
   if (!row.recipient_name) {
     return `แถว ${row.row_no}: ไม่พบ RECIPIENT_NAME`;
   }
+
+  if (!row.recipient_tel_valid) return `แถว ${row.row_no}: RECIPIENT_TEL ต้องขึ้นต้นด้วย 0 และมี 9 หรือ 10 หลัก`;
 
   if (!row.recipient_address) {
     return `แถว ${row.row_no}: ไม่พบ RECIPIENT_ADDRESS`;
@@ -224,6 +229,8 @@ export const validateImportHeadRow = (row) => {
   if (row.q === null && row.weight === null) {
     return `แถว ${row.row_no}: ต้องมี Q หรือ WEIGHT อย่างน้อย 1 ค่า`;
   }
+
+  if (!["N", "Y"].includes(row.is_serial_no)) return `แถว ${row.row_no}: IS_SERIAL_NO ต้องเป็น N หรือ Y`;
 
   if (row.is_serial_no === "Y" && !row.serial_no) {
     return `แถว ${row.row_no}: IS_SERIAL_NO = Y แต่ไม่พบ SERIAL_NO`;
@@ -248,11 +255,7 @@ export const validateSameBillHeader = (rows) => {
     "recipient_address",
     "recipient_zipcode",
     "subdistrict_id",
-    "is_document_return",
-    "document_return_code",
     "payment_type_id",
-    "is_cod",
-    "cod",
     "pickup",
   ];
 
@@ -263,6 +266,25 @@ export const validateSameBillHeader = (rows) => {
       }
     }
   }
+};
+
+export const resolveImportBillCod = (rows) => {
+  const codRows = rows.filter((row) => row.is_cod === "Y");
+  if (codRows.length > 1) throw createImportError(`NO_BILL ${rows[0].no_bill}: ระบุ COD มากกว่า 1 แถว กรุณาระบุเพียงแถวเดียว`);
+  if (codRows.length === 1 && !(codRows[0].cod > 0)) {
+    throw createImportError(`แถว ${codRows[0].row_no}: กรุณาระบุยอด COD มากกว่า 0`);
+  }
+  return codRows.length ? { is_cod: "Y", cod: codRows[0].cod } : { is_cod: "N", cod: 0 };
+};
+
+export const resolveImportBillDocumentReturn = (rows) => {
+  const documentRows = rows.filter((row) => row.is_document_return === "Y");
+  if (documentRows.length > 1) {
+    throw createImportError(`NO_BILL ${rows[0].no_bill}: ระบุ IS_DOCUMENT_RETURN เป็น Y มากกว่า 1 แถว`);
+  }
+  return documentRows.length
+    ? { is_document_return: "Y", document_return_code: documentRows[0].document_return_code }
+    : { is_document_return: "N", document_return_code: null };
 };
 
 export const getMasterAddressBySubdistrictId = async (conn, subdistrictId, cache) => {

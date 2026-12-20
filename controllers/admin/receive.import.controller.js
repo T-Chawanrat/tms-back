@@ -10,6 +10,8 @@ import {
   groupRowsByNoBill,
   validateImportHeadRow,
   validateSameBillHeader,
+  resolveImportBillCod,
+  resolveImportBillDocumentReturn,
   buildReceiveCodeMapByNoBill,
   getMasterAddressBySubdistrictId,
   getShipperByCustomerAndCode,
@@ -160,7 +162,7 @@ export const importReceivesFromExcel = async (req, res) => {
     for (const [noBill, billRows] of billGroups) {
       validateSameBillHeader(billRows);
 
-      const firstRow = billRows[0];
+      const firstRow = { ...billRows[0], ...resolveImportBillCod(billRows), ...resolveImportBillDocumentReturn(billRows) };
 
       const recipientAddress = await getMasterAddressBySubdistrictId(conn, firstRow.subdistrict_id, addressCache);
 

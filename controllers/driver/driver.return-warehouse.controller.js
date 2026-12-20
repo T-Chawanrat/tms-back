@@ -21,12 +21,12 @@ export const getDriverFailedProducts = async (req, res) => {
     if (!driverId) throw inputError("ข้อมูลผู้ขับรถไม่ถูกต้อง");
 
     const [products] = await db.query(
-      `SELECT product.serial_id, product.serial_no, receive_serial.receive_code
+      `SELECT product.serial_id, product.serial_no, receive_serial.receive_code, pending.return_type
        FROM tm_product_trucks product
        INNER JOIN tm_trucks truck ON truck.id = product.truck_load_id
        INNER JOIN tm_product_actived active ON active.serial_id = product.serial_id AND active.serial_no = product.serial_no
        INNER JOIN tm_driver_return_items pending ON pending.serial_id = product.serial_id AND pending.serial_no = product.serial_no
-         AND pending.driver_id = truck.user_truck_id AND pending.return_type = 'FAILED_DELIVERY' AND pending.return_status = 'PENDING'
+         AND pending.driver_id = truck.user_truck_id AND pending.return_type IN ('FAILED_DELIVERY', 'DOCUMENT') AND pending.return_status = 'PENDING'
        LEFT JOIN tm_receive_serials receive_serial ON receive_serial.serial_id = product.serial_id AND receive_serial.serial_no = product.serial_no
        WHERE product.status = 'IN_TRANSIT'
          AND truck.user_truck_id = ? AND truck.status = 'DC_TRUCK' AND truck.is_close = 'Y' AND truck.is_go = 'Y'
@@ -52,7 +52,7 @@ export const returnDriverProducts = async (req, res) => {
     await connection.beginTransaction();
     const now = new Date();
     const [products] = await connection.query(
-      `SELECT product.id AS product_truck_id, pending.id AS return_item_id, product.truck_load_id, product.serial_id, product.serial_no,
+      `SELECT product.id AS product_truck_id, pending.id AS return_item_id, pending.return_type, product.truck_load_id, product.serial_id, product.serial_no,
               product.user_truck_id, COALESCE(product.driver_name, truck.driver_name) AS driver_name,
               product.truck_id, product.route_id AS parcel_route_id, product.resend_date,
               truck.warehouse_id AS return_warehouse_id, driver.warehouse_id AS current_warehouse_id,
@@ -65,7 +65,7 @@ export const returnDriverProducts = async (req, res) => {
        INNER JOIN um_users driver ON driver.id = truck.user_truck_id
        INNER JOIN tm_product_actived active ON active.serial_id = product.serial_id AND active.serial_no = product.serial_no
        INNER JOIN tm_driver_return_items pending ON pending.serial_id = product.serial_id AND pending.serial_no = product.serial_no
-         AND pending.driver_id = truck.user_truck_id AND pending.return_type = 'FAILED_DELIVERY' AND pending.return_status = 'PENDING'
+         AND pending.driver_id = truck.user_truck_id AND pending.return_type IN ('FAILED_DELIVERY', 'DOCUMENT') AND pending.return_status = 'PENDING'
        INNER JOIN tm_receive_serials receive_serial ON receive_serial.serial_id = product.serial_id AND receive_serial.serial_no = product.serial_no
        LEFT JOIN mm_vehicles vehicle ON vehicle.id = product.truck_id
        LEFT JOIN mm_vehicles_contractor contractor_vehicle ON contractor_vehicle.id = truck.vehicle_contractor_id
@@ -132,8 +132,8 @@ export const returnDriverProducts = async (req, res) => {
         connection,
         serialId: product.serial_id,
         serialNo: product.serial_no,
-        statusMessage: product.is_returned === "Y" && product.receive_code?.startsWith("RO-") ? "จัดส่งไม่ได้ และส่งกลับต้นทาง" : "จัดส่งไม่ได้ จัดส่งใหม่ในวันถัดไป",
-        statusId: product.is_returned === "Y" && product.receive_code?.startsWith("RO-") ? 10 : 11,
+        statusMessage: product.return_type === "DOCUMENT" ? "พัสดุถึงศูนย์" : product.is_returned === "Y" && product.receive_code?.startsWith("RO-") ? "จัดส่งไม่ได้ และส่งกลับต้นทาง" : "จัดส่งไม่ได้ จัดส่งใหม่ในวันถัดไป",
+        statusId: product.return_type === "DOCUMENT" ? 4 : product.is_returned === "Y" && product.receive_code?.startsWith("RO-") ? 10 : 11,
         warehouseId: product.current_warehouse_id,
         driverId,
         now,

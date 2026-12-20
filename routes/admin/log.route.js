@@ -4,6 +4,7 @@ import {
   getLabelPrintLogs,
   getDeliveryTruckLogs,
   getProductTruckLogs,
+  getMoveUnloadLogs,
   getProductWarehouseLogs,
   getReceiveCreateLogs,
   getReceiveImports,
@@ -15,6 +16,7 @@ const router = express.Router();
 
 router.get("/label-print", auth, getLabelPrintLogs);
 router.get("/product-trucks", auth, getProductTruckLogs);
+router.get("/move-unload", auth, getMoveUnloadLogs);
 router.get("/delivery-trucks", auth, getDeliveryTruckLogs);
 router.get("/product-warehouses", auth, getProductWarehouseLogs);
 router.get("/receive-create", auth, getReceiveCreateLogs);

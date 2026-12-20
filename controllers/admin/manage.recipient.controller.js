@@ -181,6 +181,12 @@ export const getRecipientDetails = async (req, res) => {
       return res.status(404).json({ message: "recipient not found" });
     }
 
+    const paginate = req.query.page !== undefined;
+    const page = Number(req.query.page);
+    if (paginate && (!Number.isSafeInteger(page) || page < 1 || page > 100000)) {
+      return res.status(400).json({ message: "page ไม่ถูกต้อง" });
+    }
+    const pageSize = 50;
     const [rows] = await db.query(
       `
         SELECT
@@ -208,11 +214,12 @@ export const getRecipientDetails = async (req, res) => {
         ORDER BY
           CASE WHEN rd.is_deleted = 'N' THEN 0 ELSE 1 END,
           rd.recipient_detail_id ASC
+        ${paginate ? "LIMIT ? OFFSET ?" : ""}
       `,
-      [recipientId],
+      paginate ? [recipientId, pageSize + 1, (page - 1) * pageSize] : [recipientId],
     );
 
-    res.json({ data: rows });
+    res.json(paginate ? { data: rows.slice(0, pageSize), pagination: { page, pageSize, hasMore: rows.length > pageSize } } : { data: rows });
   } catch (err) {
     console.error("GET RECIPIENT DETAILS ERROR:", err);
     res.status(500).json({ message: err.message });
