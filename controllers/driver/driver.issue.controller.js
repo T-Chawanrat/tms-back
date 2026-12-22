@@ -141,27 +141,6 @@ export const getDriverDeliveryIssueReasons = async (_req, res) => {
   }
 };
 
-export const getDriverDeliveryIssueByReceive = async (req, res) => {
-  try {
-    const driverId = toNumberOrNull(req.user?.id);
-    const receiveBusinessId = toNumberOrNull(req.query?.receive_business_id);
-    const receiveWalkinId = toNumberOrNull(req.query?.receive_walkin_id);
-    if (!driverId || (receiveBusinessId === null) === (receiveWalkinId === null)) throw inputError("ข้อมูลบิลไม่ถูกต้อง");
-
-    const bill = await requireDriverBill(db, { driverId, receiveBusinessId, receiveWalkinId });
-    const [[issue]] = await db.query(
-      `SELECT delivery_issue_id
-       FROM tm_delivery_issues
-       WHERE receive_business_id <=> ? AND receive_walkin_id <=> ?
-       LIMIT 1`,
-      [bill.receive_business_id, bill.receive_walkin_id],
-    );
-    return res.json({ success: true, data: issue || null });
-  } catch (error) {
-    return res.status(error.status || 500).json({ success: false, message: error.status ? error.message : "ไม่สามารถค้นหาแชทของบิลนี้ได้" });
-  }
-};
-
 export const getDriverDeliveryIssueThreads = async (req, res) => {
   try {
     const driverId = toNumberOrNull(req.user?.id);

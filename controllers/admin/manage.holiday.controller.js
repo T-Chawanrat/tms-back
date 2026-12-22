@@ -51,49 +51,6 @@ export const getHolidays = async (req, res) => {
   }
 };
 
-export const getHolidayById = async (req, res) => {
-  try {
-    const { id } = req.params;
-
-    const [rows] = await db.query(
-      `
-      SELECT
-        id,
-        holiday_date,
-        holiday_name,
-        remark,
-        is_deleted,
-        is_actived,
-        created_at,
-        updated_at
-      FROM mm_holidays
-      WHERE id = ?
-        AND is_deleted = 'N'
-      LIMIT 1
-      `,
-      [id]
-    );
-
-    if (rows.length === 0) {
-      return res.status(404).json({
-        success: false,
-        message: "ไม่พบข้อมูลวันหยุด",
-      });
-    }
-
-    return res.json({
-      success: true,
-      data: rows[0],
-    });
-  } catch (error) {
-    console.error("getHolidayById error:", error);
-    return res.status(500).json({
-      success: false,
-      message: "ไม่สามารถดึงข้อมูลวันหยุดได้",
-    });
-  }
-};
-
 export const createHoliday = async (req, res) => {
   try {
     const now = new Date();

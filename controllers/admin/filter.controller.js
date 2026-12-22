@@ -17,44 +17,6 @@ export const getRoles = async (req, res) => {
   }
 };
 
-export const getDriverUsers = async (req, res) => {
-  try {
-    const sql = `
-      SELECT
-        id,
-        employee_code,
-        title_name,
-        first_name,
-        last_name,
-        gender,
-        citizen_id,
-        tel,
-        role_id,
-        warehouse_id,
-        license_no,
-        license_expire
-      FROM um_users
-      WHERE role_id = 7
-      ORDER BY employee_code ASC,
-    `;
-
-    const [rows] = await db.query(sql);
-
-    return res.status(200).json({
-      success: true,
-      data: rows,
-    });
-  } catch (error) {
-    console.error("getDriverUsers error:", error);
-
-    return res.status(500).json({
-      success: false,
-      message: "ไม่สามารถโหลดรายชื่อพนักงานขับรถได้",
-      error: error.message,
-    });
-  }
-};
-
 export const getActiveVehicles = async (req, res) => {
   try {
     const sql = `
@@ -202,21 +164,6 @@ export const getWarehouses = async (req, res) => {
   }
 };
 
-export const getZones = async (req, res) => {
-  try {
-    const [rows] = await db.query(`
-      SELECT id, zone_name
-      FROM mm_zones
-      ORDER BY id ASC
-    `);
-
-    res.json(rows);
-  } catch (err) {
-    console.error("zone error:", err);
-    res.status(500).json({ message: err.message });
-  }
-};
-
 export const searchAddress = async (req, res) => {
   try {
     const { keyword } = req.query;
@@ -328,26 +275,6 @@ export const getReceivePayments = async (req, res) => {
   }
 };
 
-export const getReceiveDeliveryTypes = async (req, res) => {
-  try {
-    const [rows] = await db.query(
-      `
-        SELECT
-          id,
-          name
-        FROM mm_delivery_types
-        WHERE 1 = 1
-        ORDER BY id ASC
-      `,
-    );
-
-    return res.json(rows);
-  } catch (err) {
-    console.error("GET RECEIVE DELIVERY TYPES ERROR:", err);
-    return res.status(500).json({ message: err.message });
-  }
-};
-
 export const getProvinces = async (req, res) => {
   try {
     const [rows] = await db.query(
@@ -364,24 +291,6 @@ export const getProvinces = async (req, res) => {
     return res.json(rows);
   } catch (err) {
     console.error("GET PROVINCES ERROR:", err);
-    return res.status(500).json({ message: err.message });
-  }
-};
-export const getSendProblems = async (req, res) => {
-  try {
-    const [rows] = await db.query(
-      `
-        SELECT
-          reason_send_problem_id,
-          reason_send_problem_detail
-        FROM mm_reason_send_problems
-        ORDER BY reason_send_problem_detail ASC
-      `
-    );
-
-    return res.json(rows);
-  } catch (err) {
-    console.error("GET REASON SEND PROBLEMS ERROR:", err);
     return res.status(500).json({ message: err.message });
   }
 };

@@ -8,6 +8,15 @@ import { saveDriverDeliveryTransactions } from "../../services/driver/delivery-t
 import { deactivateContractorIfNoPendingTrucks } from "../../services/driver/driver-contractor.js";
 import { prepareDocumentReturns, createDocumentReturns } from "./driver.document-return.controller.js";
 
+// Resolve the whole bill even when the driver submits only some of its serials.
+const documentSerialSql = `CASE WHEN import_head.is_document_return = 'Y' THEN (
+  SELECT item.serial_id
+  FROM tm_receive_import_details detail
+  JOIN tm_receive_import_detail_items item ON item.receive_detail_id = detail.receive_detail_id
+  WHERE detail.receive_id = import_head.receive_id AND detail.is_document_return = 'Y'
+    AND COALESCE(item.is_deleted, 'N') = 'N'
+) END AS document_serial_id`;
+
 const billKeyOf = (row) => {
   const businessId = toNumberOrNull(row.receive_business_id);
   const walkinId = toNumberOrNull(row.receive_walkin_id);
@@ -75,6 +84,8 @@ const buildDriverDeliveries = async (rows) => {
         receiveWalkinId: row.receive_walkin_id,
         hasDocumentReturn: row.is_document_return === "Y",
         documentReturnCreated: Boolean(row.document_return_created),
+        isImported: row.source_type === "IMPORT",
+        documentSerialId: row.document_serial_id ?? null,
         serials: [],
         remarks: new Set(),
         media: mediaByBill.get(billKey) || { proof: [], signatures: [] },
@@ -181,10 +192,11 @@ export const getDriverDeliveries = async (req, res) => {
           : { sql: "", params: [] };
 
     const [rows] = await db.query(
-      `SELECT truck.id AS truck_load_id, rs.receive_business_id, rs.receive_walkin_id, rs.receive_code,
+      `SELECT truck.id AS truck_load_id, rs.source_type, rs.receive_business_id, rs.receive_walkin_id, rs.receive_code,
               rs.serial_id, rs.serial_no, rs.recipient_detail_id, rs.recipient_name, product.status AS truck_product_status,
               rs.address, rs.subdistrict_name, rs.district_name, rs.province_name, rs.zip_code, rs.tel, rs.remark,
               CASE WHEN rs.source_type = 'IMPORT' THEN import_head.is_document_return ELSE receive_head.is_document_return END AS is_document_return,
+              ${documentSerialSql},
               EXISTS(SELECT 1 FROM tm_receives dr WHERE dr.receive_code = CONCAT('DR-', SUBSTRING(rs.receive_code, 4)) AND dr.reference_no = rs.receive_code) AS document_return_created
        FROM tm_trucks truck
        INNER JOIN tm_product_trucks product ON product.truck_load_id = truck.id
@@ -276,6 +288,7 @@ export const completeDriverDeliveries = async (req, res) => {
               rs.address, rs.subdistrict_name, rs.district_name, rs.province_name, rs.zip_code,
               rs.to_warehouse_id AS parcel_to_warehouse_id,
               CASE WHEN rs.source_type = 'IMPORT' THEN import_head.is_document_return ELSE receive_head.is_document_return END AS is_document_return,
+              ${documentSerialSql},
               EXISTS(SELECT 1 FROM tm_receives dr WHERE dr.receive_code = CONCAT('DR-', SUBSTRING(rs.receive_code, 4)) AND dr.reference_no = rs.receive_code) AS document_return_created,
               ${buildTruckVehicleSql().licensePlate} AS truck_license_plate,
               ${buildTruckVehicleSql().licensePlateProvinceId} AS license_plate_province_id

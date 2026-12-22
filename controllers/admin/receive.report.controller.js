@@ -269,60 +269,6 @@ export const getReceiveReport = async (req, res) => {
   }
 };
 
-export const getReceiveReportSerials = async (req, res) => {
-  try {
-    const receiveBusinessId = toNumberOrNull(req.params.receiveBusinessId);
-
-    if (!receiveBusinessId) {
-      return res.status(400).json({
-        success: false,
-        message: "receiveBusinessId ไม่ถูกต้อง",
-      });
-    }
-
-    const sql = `
-      SELECT
-        t.receive_business_id,
-        t.serial_no,
-
-        t.package_id,
-        t.package_name,
-        t.package_detail_name,
-
-        t.cost,
-        t.remark,
-
-        t.cod,
-        t.weight,
-        t.width,
-        t.length,
-        t.height,
-        t.is_returned,
-        t.vol
-
-      FROM vw_receive_report_serials t
-      WHERE t.receive_business_id = ?
-        AND ${activeItemWhere("t")}
-      ORDER BY
-        t.serial_no ASC
-    `;
-
-    const [rows] = await db.query(sql, [receiveBusinessId]);
-
-    return res.json({
-      success: true,
-      data: rows,
-    });
-  } catch (error) {
-    console.error("getReceiveReportSerials error:", error);
-
-    return res.status(500).json({
-      success: false,
-      message: "เกิดข้อผิดพลาดในการดึงข้อมูล Serial No",
-    });
-  }
-};
-
 export const getReceiveReportPrint = async (req, res) => {
   try {
     const receiveBusinessId = toNumberOrNull(req.params.receiveBusinessId);

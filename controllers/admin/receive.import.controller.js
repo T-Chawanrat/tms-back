@@ -10,6 +10,9 @@ import {
   groupRowsByNoBill,
   validateImportHeadRow,
   validateSameBillHeader,
+  resolveImportRecipients,
+  insertImportRecipientDetail,
+  createImportError,
   resolveImportBillCod,
   resolveImportBillDocumentReturn,
   buildReceiveCodeMapByNoBill,
@@ -106,9 +109,9 @@ export const importReceivesFromExcel = async (req, res) => {
       createdBy: userId,
     });
 
-    const excelRows = readExcelRows(req.file.buffer);
+    const excelRows = readExcelRows(req.file.buffer, { skipFormulaOnly: true });
 
-    const rows = excelRows.map((row, index) => normalizeImportRow(row, index, true)).filter((row) => !isEmptyImportRow(row));
+    const rows = excelRows.map(row => normalizeImportRow(row, row.__rowNum__ - 1, true)).filter(row => !isEmptyImportRow(row));
 
     if (rows.length === 0) {
       const error = new Error("ไม่พบข้อมูลในไฟล์ Excel");
@@ -144,6 +147,9 @@ export const importReceivesFromExcel = async (req, res) => {
 
     await conn.beginTransaction();
     transactionStarted = true;
+
+    const { recipients, errors } = await resolveImportRecipients(conn, customerId, rows, true);
+    if (errors.size) throw createImportError(errors.values().next().value);
 
     const addressCache = new Map();
     const shipperCache = new Map();
@@ -218,7 +224,13 @@ export const importReceivesFromExcel = async (req, res) => {
         enablePickup: true,
       });
 
-      const { sql, values } = buildInsertSql("tm_receive_import_head", data);
+      const recipientId = recipients.get(firstRow.recipient_code);
+      const detailId = await insertImportRecipientDetail(conn, recipientId, data);
+      const { sql, values } = buildInsertSql("tm_receive_import_head", {
+        ...data,
+        recipient_id: recipientId,
+        recipient_detail_id: detailId,
+      });
 
       const [headResult] = await conn.query(sql, values);
 
@@ -369,7 +381,11 @@ export const validateReceiveImportRows = async (req, res) => {
       });
     }
 
-    const rows = inputRows.map((row, index) => normalizeImportRow(row, index)).filter((row) => !isEmptyImportRow(row));
+    const rows = inputRows.map((row, index) => {
+      const normalized = normalizeImportRow(row, index);
+      if (Number.isSafeInteger(row.excelRow) && row.excelRow >= 2) normalized.row_no = row.excelRow;
+      return { ...normalized, index };
+    }).filter(row => row.recipient_code || !isEmptyImportRow(row));
 
     const invalidRows = {};
 
@@ -383,6 +399,12 @@ export const validateReceiveImportRows = async (req, res) => {
 
       invalidRows[index][field] = message;
     };
+
+    const { errors } = await resolveImportRecipients(conn, customerId, rows);
+    for (const row of rows) {
+      if (errors.has(row.row_no)) addError(row.index, "RECIPIENT_CODE", errors.get(row.row_no));
+    }
+    if (req.body.recipients_only === true) return res.json({ success: true, invalidRows });
 
     const normalizeCompare = (value) => {
       return String(value || "").trim();
@@ -399,7 +421,7 @@ export const validateReceiveImportRows = async (req, res) => {
     };
 
     for (const row of rows) {
-      const index = row.row_index ?? row.__row_index ?? row.index ?? 0;
+      const index = row.index;
 
       const subdistrictId = toNumberOrNull(row.subdistrict_id);
       const shipperCode = String(row.shipper_code || "").trim();

@@ -1,4 +1,3 @@
-import adminDriverReturnRoutes from "./routes/admin/driver.return-warehouse.routes.js";
 import fs from "fs";
 import https from "https";
 import http from "http";
@@ -12,7 +11,6 @@ import announcementRoutes from "./routes/admin/announcement.route.js";
 import authRoute from "./routes/admin/auth.routes.js";
 import contractorRoutes from "./routes/admin/contractor.routes.js";
 import dcReceiveRoutes from "./routes/admin/dc.receive.routes.js";
-import pickupReceiveRoutes from "./routes/admin/pickup.receive.routes.js";
 import combinedReceiveRoutes from "./routes/admin/combined.receive.routes.js";
 import deliveryCloseMediaRoutes from "./routes/admin/delivery.close.media.route.js";
 import deliveryCloseRoutes from "./routes/admin/delivery.close.route.js";
@@ -62,7 +60,6 @@ import driverDeliveryTruckRoutes from "./routes/driver/driver.delivery.truck.rou
 import driverMileageRoutes from "./routes/driver/driver.mileage.route.js";
 import driverPickupRoutes from "./routes/driver/driver.pickup.route.js";
 import driverReturnWarehouseRoutes from "./routes/driver/driver.return-warehouse.route.js";
-import driverReturnTruckRoutes from "./routes/driver/driver.return-truck.route.js";
 import driverTruckRoutes from "./routes/driver/driver.truck.route.js";
 import { error } from "./middlewares/error.js";
 import { initializeSocketServer } from "./services/realtime/socket.js";
@@ -106,9 +103,7 @@ app.use("/delivery-closes", deliveryCloseRoutes);
 app.use("/delivery-close-media", deliveryCloseMediaRoutes);
 app.use("/delivery-reports", pendingReportRoutes);
 app.use("/delivery-issues", issueRoutes);
-app.use("/driver-warehouse-returns", adminDriverReturnRoutes);
 app.use("/dc-receives", dcReceiveRoutes);
-app.use("/pickup-receives", pickupReceiveRoutes);
 app.use("/combined-receives", combinedReceiveRoutes);
 app.use("/move-tk", moveTkRoutes);
 app.use("/move-dt", moveDtRoutes);
@@ -140,7 +135,6 @@ app.use("/driver/mileage", driverMileageRoutes);
 app.use("/driver/pickups", driverPickupRoutes);
 app.use("/driver/delivery-issues", driverDeliveryIssueRoutes);
 app.use("/driver/returns", driverReturnWarehouseRoutes);
-app.use("/driver/returns", driverReturnTruckRoutes);
 app.use("/driver", driverAuthRoute);
 
 app.use(error);

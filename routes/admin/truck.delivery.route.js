@@ -3,11 +3,9 @@ import express from "express";
 import {
   closeAndGoDeliveryTruck,
   createDeliveryTruck,
-  createDriverDeliveryTruck,
   deleteDeliveryTruck,
   getDeliveryTruckById,
   getDeliveryTruckOptions,
-  getDriverDeliveryTruckOptions,
   getDeliveryTruckPrint,
   getDeliveryTruckProducts,
   getDeliveryTrucks,
@@ -20,7 +18,6 @@ import { cancelDeliveryDeleteRequest } from "../../controllers/admin/truck.delet
 const router = express.Router();
 
 router.get("/options", auth, getDeliveryTruckOptions);
-router.get("/driver/options", auth, getDriverDeliveryTruckOptions);
 router.get("/", auth, getDeliveryTrucks);
 router.get("/:truckLoadId/print", auth, getDeliveryTruckPrint);
 router.get("/:truckLoadId/products", auth, getDeliveryTruckProducts);
@@ -31,6 +28,5 @@ router.patch("/:truckLoadId/close-and-go", auth, closeAndGoDeliveryTruck);
 router.patch("/:truckLoadId/delete", auth, deleteDeliveryTruck);
 router.delete("/:truckLoadId/delete-request", auth, cancelDeliveryDeleteRequest);
 router.post("/", auth, createDeliveryTruck);
-router.post("/driver", auth, createDriverDeliveryTruck);
 
 export default router;

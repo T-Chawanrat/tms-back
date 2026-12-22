@@ -13,7 +13,7 @@ export const createImportError = (message, statusCode = 400) => {
   return error;
 };
 
-export const readExcelRows = (buffer) => {
+export const readExcelRows = (buffer, { skipFormulaOnly = false } = {}) => {
   const workbook = xlsx.read(buffer, {
     type: "buffer",
     cellDates: true,
@@ -27,9 +27,20 @@ export const readExcelRows = (buffer) => {
 
   const sheet = workbook.Sheets[sheetName];
 
-  return xlsx.utils.sheet_to_json(sheet, {
+  const rows = xlsx.utils.sheet_to_json(sheet, {
     defval: "",
     raw: false,
+  });
+  if (!skipFormulaOnly || !rows.length) return rows;
+
+  // A cached formula result (including zero) is not evidence of a populated row.
+  const { s, e } = xlsx.utils.decode_range(sheet["!ref"]);
+  return rows.filter(({ __rowNum__: r }) => {
+    for (let c = s.c; c <= e.c; c++) {
+      const cell = sheet[xlsx.utils.encode_cell({ r, c })];
+      if (cell && !cell.f && !cell.F && String(cell.v ?? "").trim()) return true;
+    }
+    return false;
   });
 };
 
@@ -242,6 +253,49 @@ export const validateImportHeadRow = (row) => {
 
   return null;
 };
+
+export async function resolveImportRecipients(conn, customerId, rows, lock = false) {
+  const codes = [...new Set(rows.map(row => row.recipient_code).filter(Boolean))];
+  const recipients = new Map();
+  if (codes.length) {
+    const [matches] = await conn.query(
+      `SELECT recipient_id, recipient_code FROM mm_recipients
+       WHERE customer_id = ? AND is_deleted = 'N' AND recipient_code IN (?)
+       ${lock ? "LOCK IN SHARE MODE" : ""}`,
+      [customerId, codes],
+    );
+    for (const { recipient_code: code, recipient_id: id } of matches) {
+      recipients.set(code, recipients.has(code) ? null : id);
+    }
+  }
+
+  const errors = new Map();
+  const billCodes = new Map();
+  for (const { row_no, no_bill, recipient_code: code } of rows) {
+    let message;
+    if (!code) message = "ไม่พบ RECIPIENT_CODE";
+    else if (!recipients.has(code)) message = `ไม่พบ RECIPIENT_CODE ${code} ของเจ้าของงานที่เลือก`;
+    else if (!recipients.get(code)) message = `พบ RECIPIENT_CODE ${code} ซ้ำในข้อมูลผู้รับของเจ้าของงาน`;
+    else if (no_bill && billCodes.has(no_bill) && billCodes.get(no_bill) !== code) {
+      message = `RECIPIENT_CODE ${code} ไม่ตรงกับแถวแรกของบิล ${no_bill}`;
+    }
+    if (message) errors.set(row_no, `แถว ${row_no}: ${message}`);
+    else if (no_bill) billCodes.set(no_bill, code);
+  }
+  return { recipients, errors };
+}
+
+export async function insertImportRecipientDetail(conn, recipientId, head) {
+  const [result] = await conn.query(
+    `INSERT INTO mm_recipient_details
+       (recipient_id, recipient_detail_name, address, subdistrict_id, district_id, province_id,
+        zip_code, tel1, is_deleted, is_default)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'N', 'N')`,
+    [recipientId, head.recipient_name, head.address, head.subdistrict_id, head.district_id,
+      head.province_id, head.zip_code, head.tel],
+  );
+  return result.insertId;
+}
 
 export const validateSameBillHeader = (rows) => {
   const first = rows[0];
@@ -968,7 +1022,7 @@ export const insertImportReceiveSerials = async (conn, receiveId, now, assignedW
         route.route_id,
 
         h.recipient_name,
-        NULL AS recipient_code,
+        rec.recipient_code,
         h.address,
 
         h.district_id,
@@ -983,7 +1037,7 @@ export const insertImportReceiveSerials = async (conn, receiveId, now, assignedW
 
         COALESCE(i.is_deleted, 'N') AS item_is_deleted,
 
-        NULL AS recipient_id,
+        h.recipient_id,
         h.shipper_id,
         s.shipper_name,
 
@@ -1000,8 +1054,8 @@ export const insertImportReceiveSerials = async (conn, receiveId, now, assignedW
 
         'N' AS is_returned,
         h.payment_type_id,
-        NULL AS recipient_detail_id,
-        NULL AS recipient_detail_name,
+        h.recipient_detail_id,
+        rd.recipient_detail_name,
 
         NULL AS deleted_date,
         NULL AS deleted_by_user,
@@ -1013,6 +1067,10 @@ export const insertImportReceiveSerials = async (conn, receiveId, now, assignedW
          'IMPORT' AS source_type,
         'BUSINESS' AS customer_type
       FROM tm_receive_import_head h
+      LEFT JOIN mm_recipients rec
+        ON rec.recipient_id = h.recipient_id AND rec.customer_id = h.customer_id
+      LEFT JOIN mm_recipient_details rd
+        ON rd.recipient_detail_id = h.recipient_detail_id AND rd.recipient_id = rec.recipient_id
       INNER JOIN tm_receive_import_details d
         ON d.receive_id = h.receive_id
       LEFT JOIN tm_receive_import_detail_items i

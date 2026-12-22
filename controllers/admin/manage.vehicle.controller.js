@@ -517,30 +517,3 @@ export const updateVehicleStatus = async (req, res) => {
     res.status(500).json({ message: err.message });
   }
 };
-
-export const deleteVehicle = async (req, res) => {
-  try {
-    if (!req.user) {
-      return res.status(401).json({ message: "unauthorized" });
-    }
-
-    const { id } = req.params;
-
-    const [result] = await db.query(
-      `
-      UPDATE mm_vehicles
-      SET is_deleted = 'Y'
-      WHERE id = ?
-      `,
-      [id],
-    );
-
-    if (result.affectedRows === 0) {
-      return res.status(404).json({ message: "vehicle not found" });
-    }
-
-    res.json({ message: "delete success" });
-  } catch (err) {
-    res.status(500).json({ message: err.message });
-  }
-};

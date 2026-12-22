@@ -17,43 +17,6 @@ const thumbnailPathOf = (filePath) => {
 const writeChatThumbnail = (source, destination) =>
   sharp(source).rotate().resize({ width: 320, height: 320, fit: "inside", withoutEnlargement: true }).webp({ quality: 68 }).toFile(destination);
 
-export const createDeliveryIssue = async (req, res) => {
-  try {
-    const actorId = actorIdOf(req);
-    const receiveBusinessId = toNumberOrNull(req.body?.receive_business_id);
-    const receiveWalkinId = toNumberOrNull(req.body?.receive_walkin_id);
-    const issueType = cleanText(req.body?.issue_type)?.slice(0, 100) || "แจ้งปัญหาการจัดส่ง";
-    if (!actorId || (receiveBusinessId === null) === (receiveWalkinId === null))
-      return res.status(400).json({ success: false, message: "ข้อมูลบิลไม่ถูกต้อง" });
-    const [[existing]] = await db.query(
-      `SELECT delivery_issue_id FROM tm_delivery_issues
-       WHERE receive_business_id <=> ? AND receive_walkin_id <=> ? LIMIT 1`,
-      [receiveBusinessId, receiveWalkinId],
-    );
-    if (existing) return res.status(200).json({ success: true, data: { delivery_issue_id: existing.delivery_issue_id, created: false } });
-    const [[bill]] = await db.query(
-      `SELECT receive_code FROM tm_receive_serials
-       WHERE receive_business_id <=> ? AND receive_walkin_id <=> ? LIMIT 1`,
-      [receiveBusinessId, receiveWalkinId],
-    );
-    if (!bill) return res.status(404).json({ success: false, message: "ไม่พบเลขที่บิล" });
-    const now = new Date();
-    const [result] = await db.query(
-      `INSERT INTO tm_delivery_issues (
-         receive_business_id, receive_walkin_id, receive_code,
-         issue_type, issue_status, created_by, created_date, updated_by, updated_date
-       ) VALUES (?, ?, ?, ?, 'NEW', ?, ?, ?, ?)`,
-      [receiveBusinessId, receiveWalkinId, bill.receive_code, issueType, actorId, now, actorId, now],
-    );
-    emitDeliveryIssueInbox({ issueId: result.insertId });
-    void emitDriverDeliveryIssueInbox(result.insertId, { issueId: result.insertId });
-    return res.status(201).json({ success: true, data: { delivery_issue_id: result.insertId, created: true } });
-  } catch (error) {
-    console.error("createDeliveryIssue error:", error);
-    return res.status(500).json({ success: false, message: "ไม่สามารถสร้างเคสแจ้งปัญหาได้" });
-  }
-};
-
 export const getDeliveryIssueThreads = async (req, res) => {
   try {
     const actorId = actorIdOf(req);

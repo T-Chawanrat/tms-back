@@ -20,9 +20,15 @@ export function prepareDocumentReturns({ documentReturns, bills, products }) {
     for (const bill of bills) {
       const choice = requested.get(bill.receive_code);
       if (bill.is_document_return === "Y" && !bill.document_return_created) {
-        const selectedProduct = products.find(
+        const eligible = products.filter((product) =>
+          product.receive_code === bill.receive_code &&
+          (bill.source_type !== "IMPORT" ||
+            (bill.document_serial_id != null && String(product.serial_id) === String(bill.document_serial_id)))
+        );
+        if (!eligible.length && !choice) continue;
+        const selectedProduct = eligible.find(
           (product) =>
-            product.receive_code === bill.receive_code && String(product.serial_id) === choice?.serial_id && product.serial_no === choice?.serial_no,
+            String(product.serial_id) === choice?.serial_id && product.serial_no === choice?.serial_no,
         );
         if (!selectedProduct) {
           const error = new Error(`กรุณาเลือก SN ที่ส่งสำเร็จสำหรับเอกสารรับกลับของ ${bill.receive_code}`);
