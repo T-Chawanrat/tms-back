@@ -11,6 +11,30 @@ const searchConditions = {
   )`,
 };
 
+const billKey = (row) => JSON.stringify([row.receive_business_id, row.receive_walkin_id, row.receive_code]);
+
+async function getDeliveryProofs(serials) {
+  const bills = [...new Map(serials.map((row) => [billKey(row), row])).values()];
+  const proofs = new Map();
+  if (!bills.length) return proofs;
+  const condition = bills.map(() => "(receive_business_id <=> ? AND receive_walkin_id <=> ? AND receive_code = ?)").join(" OR ");
+  const [rows] = await db.query(
+    `SELECT receive_business_id, receive_walkin_id, receive_code, media_type, file_path
+     FROM tm_delivery_close_media
+     WHERE is_deleted = 0 AND media_type IN ('PROOF_IMAGE', 'SIGNATURE_IMAGE') AND (${condition})
+     ORDER BY delivery_close_media_id`,
+    bills.flatMap((row) => [row.receive_business_id, row.receive_walkin_id, row.receive_code]),
+  );
+  for (const row of rows) {
+    const key = billKey(row);
+    if (!proofs.has(key)) proofs.set(key, { proof_images: [], signature_images: [] });
+    const media = proofs.get(key);
+    const images = row.media_type === "SIGNATURE_IMAGE" ? media.signature_images : media.proof_images;
+    images.push(row.file_path);
+  }
+  return proofs;
+}
+
 export async function searchParcelTracking(req, res) {
   const type = typeof req.query.type === "string" ? req.query.type : "";
   const value = typeof req.query.value === "string" ? req.query.value.trim() : "";
@@ -27,8 +51,11 @@ export async function searchParcelTracking(req, res) {
               rs.receive_date, rs.serial_id, rs.serial_no, rs.shipper_name, rs.recipient_name,
               rs.address, rs.subdistrict_name, rs.district_name, rs.province_name, rs.zip_code,
               rs.is_returned,
+              dc.delivery_status, dc.delivered_datetime, dc.lat, dc.lng, dc.accuracy_m,
               CASE WHEN rs.source_type = 'IMPORT' THEN imported.reference_no ELSE received.reference_no END AS reference_no
        FROM tm_receive_serials rs
+       LEFT JOIN tm_delivery_close dc ON dc.serial_id = rs.serial_id AND dc.serial_no = rs.serial_no
+         AND dc.delivery_status = 'COMPLETED'
        LEFT JOIN tm_receives received ON COALESCE(rs.source_type, '') <> 'IMPORT'
          AND received.receive_id = rs.receive_business_id AND received.receive_code = rs.receive_code
        LEFT JOIN tm_receive_import_head imported ON rs.source_type = 'IMPORT'
@@ -62,8 +89,13 @@ export async function searchParcelTracking(req, res) {
       historyBySerial.set(key(event), events);
     }
     const latestBySerial = new Map(latest.map((row) => [key(row), row]));
-    const data = serials.map((serial) => ({
+    const proofs = await getDeliveryProofs(serials.filter((serial) => serial.delivery_status === "COMPLETED"));
+    const data = serials.map(({ delivery_status, delivered_datetime, lat, lng, accuracy_m, ...serial }) => ({
       ...serial,
+      delivery: delivery_status === "COMPLETED" ? {
+        delivered_datetime, lat, lng, accuracy_m,
+        ...(proofs.get(billKey(serial)) ?? { proof_images: [], signature_images: [] }),
+      } : null,
       latest_status: latestBySerial.get(key(serial)) || null,
       history: historyBySerial.get(key(serial)) || [],
     }));

@@ -212,6 +212,7 @@ export const getReceiveReport = async (req, res) => {
             t.serial_no, ${activeItemWhere("t")} AS is_active_item,
 
             t.package_id,
+            p.package_code,
             t.package_name,
             t.package_detail_name,
 
@@ -227,6 +228,7 @@ export const getReceiveReport = async (req, res) => {
             t.vol
 
           FROM vw_receive_report_serials t
+          LEFT JOIN mm_packages p ON p.package_id = t.package_id
           WHERE t.receive_business_id IN (${placeholders})
           ORDER BY
             t.receive_code DESC,

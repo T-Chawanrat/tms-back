@@ -22,7 +22,7 @@ export function prepareDocumentReturns({ documentReturns, bills, products }) {
       if (bill.is_document_return === "Y" && !bill.document_return_created) {
         const eligible = products.filter((product) =>
           product.receive_code === bill.receive_code &&
-          (bill.source_type !== "IMPORT" ||
+          ((bill.source_type !== "IMPORT" && bill.document_serial_id == null) ||
             (bill.document_serial_id != null && String(product.serial_id) === String(bill.document_serial_id)))
         );
         if (!eligible.length && !choice) continue;

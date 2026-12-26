@@ -3,6 +3,7 @@ import db from "../../config/db.js";
 import { buildLike } from "../../utils/sql.js";
 import { isValidTel } from "../../utils/input.js";
 import { hashPassword } from "../../utils/password.js";
+import { createDocumentReturnPackage } from "../../services/document-return-package.js";
 
 /* ================= CUSTOMER ================= */
 
@@ -41,6 +42,7 @@ export const getCustomers = async (req, res) => {
 };
 
 export const createCustomer = async (req, res) => {
+  let connection;
   try {
     // 🔥 รองรับ token
     if (!req.user) {
@@ -54,15 +56,18 @@ export const createCustomer = async (req, res) => {
       return res.status(400).json({ message: "เบอร์โทรต้องขึ้นต้นด้วย 0" });
     }
 
-      if (!code || !name) {
-        return res.status(400).json({
-          message: "code / name required",
-        });
-      }
+    if (!code || !name) {
+      return res.status(400).json({ message: "code / name required" });
+    }
 
     const customerType = type || "BUSINESS";
+    if (!["BUSINESS", "EXPRESS"].includes(customerType)) {
+      return res.status(400).json({ message: "ประเภทลูกค้าไม่ถูกต้อง" });
+    }
 
-    const [result] = await db.query(
+    connection = await db.getConnection();
+    await connection.beginTransaction();
+    const [result] = await connection.query(
       `
       INSERT INTO mm_customers
       (
@@ -103,9 +108,14 @@ export const createCustomer = async (req, res) => {
       ],
     );
 
+    await createDocumentReturnPackage(connection, result.insertId, customerType, req.user.id);
+    await connection.commit();
     res.json({ message: "create success", id: result.insertId });
   } catch (err) {
+    if (connection) await connection.rollback();
     res.status(500).json({ message: err.message });
+  } finally {
+    connection?.release();
   }
 };
 

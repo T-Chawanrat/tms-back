@@ -1,5 +1,6 @@
 import { randomUUID } from "crypto";
 import { buildInsertSql } from "../../utils/sql.js";
+import { findDocumentReturnPackage } from "../document-return-package.js";
 import { insertInitialProductTransactions } from "../product-transaction.js";
 import { insertReceiveCreationLog } from "../receive-creation-log.js";
 import { saveDriverProductTransactionFromLast } from "./driver.product-transaction.js";
@@ -41,6 +42,7 @@ export async function createDriverDocumentReturn({ connection, product, driverId
     [product.shipper_id],
   );
   if (!shipper?.destination_warehouse_id || !shipper.route_id) throw fail("ไม่พบคลังหรือสายรถปลายทางของผู้ส่งเดิม");
+  const returnPackage = await findDocumentReturnPackage(connection, product.customer_id);
   const header = await insert(connection, "tm_receives", {
     receive_date: now,
     receive_code: drCode,
@@ -70,7 +72,7 @@ export async function createDriverDocumentReturn({ connection, product, driverId
     app_create: "WEB",
     reference_no: product.receive_code,
     is_returned: "Y",
-    remark: source.remark,
+    remark: "เอกสารส่งกลับ",
     cost: 0,
     net: 0,
     update_by_user_id: driverId,
@@ -83,9 +85,9 @@ export async function createDriverDocumentReturn({ connection, product, driverId
   await insert(connection, "tm_product_actived", { serial_id: serialId, serial_no: product.serial_no, created_date: now });
   const detail = await insert(connection, "tm_receive_details", {
     receive_id: header.insertId,
-    package_id: product.package_id,
-    package_detail_id: product.package_detail_id,
-    package_name: product.package_name,
+    package_id: returnPackage.package_id,
+    package_detail_id: null,
+    package_name: returnPackage.package_name,
     qty: 1,
     cost: 0,
     weight: product.weight,
@@ -104,10 +106,6 @@ export async function createDriverDocumentReturn({ connection, product, driverId
     is_deleted: "N",
   });
   const fields = [
-    "package_id",
-    "package_name",
-    "package_detail_id",
-    "package_detail_name",
     "customer_id",
     "recipient_id",
     "recipient_code",
@@ -128,13 +126,17 @@ export async function createDriverDocumentReturn({ connection, product, driverId
   copied.recipient_detail_id = product.recipient_detail_id ?? source.recipient_detail_id ?? null;
   await insert(connection, "tm_receive_serials", {
     ...copied,
+    package_id: returnPackage.package_id,
+    package_name: returnPackage.package_name,
+    package_detail_id: null,
+    package_detail_name: null,
+    cost: 0,
     receive_business_id: header.insertId,
     receive_walkin_id: null,
     receive_code: drCode,
     receive_date: now,
     serial_id: serialId,
     serial_no: product.serial_no,
-    cost: 0,
     from_warehouse_id: warehouseId,
     to_warehouse_id: shipper.destination_warehouse_id,
     route_id: shipper.route_id,
@@ -150,7 +152,7 @@ export async function createDriverDocumentReturn({ connection, product, driverId
     province_id: shipper.province_id,
     province_name: shipper.province_name,
     item_is_deleted: "N",
-    remark: product.remark,
+    remark: "เอกสารส่งกลับ",
     cod: 0,
     is_returned: "Y",
     last_modified: now,

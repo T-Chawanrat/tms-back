@@ -1,3 +1,4 @@
+import { saveDocumentImages, removeDocumentImages } from "../../services/receive-document-images.js";
 import db from "../../config/db.js";
 import { cleanTel, cleanText, toNumberOrNull, toNumberOrZero, toYN } from "../../utils/input.js";
 import { formatDateOnly } from "../../utils/format-date.js";
@@ -10,6 +11,7 @@ import {
   getToWarehouseIdByRecipientDetail,
   validatePickupRoute,
   normalizePackageRows,
+  getSafeQty,
   buildReceiveDetailData,
   buildReceiveDetailItems,
   createActiveSerialOrThrow,
@@ -21,6 +23,7 @@ import { insertReceiveCreationLog } from "../../services/receive-creation-log.js
 
 export const createReceive = async (req, res) => {
   const conn = await db.getConnection();
+  const writtenImages = [];
   let transactionStarted = false;
 
   try {
@@ -102,6 +105,17 @@ export const createReceive = async (req, res) => {
       });
     }
 
+    const finalIsDocumentReturn = toYN(receiveHeader.is_document_return);
+    const documentNumber = finalIsDocumentReturn === "Y" ? receiveHeader.document_item_number : null;
+    if (finalIsDocumentReturn === "Y") {
+      // Match buildReceiveDetailItems: a scanned barcode produces one item.
+      const count = packageRows.reduce((sum, row) => sum + (cleanText(row.barcode) ? 1 : getSafeQty(row.qty)), 0);
+      if (packageRows.length !== body.packageRows.length || !Number.isSafeInteger(documentNumber) ||
+          documentNumber < 1 || documentNumber > count) {
+        return res.status(400).json({ message: "กรุณาเลือก SN สำหรับเอกสารรับกลับ 1 ชิ้น" });
+      }
+    }
+
     const paymentTypeId = toNumberOrNull(receiveHeader.payment_type_id);
     if (!Number.isSafeInteger(paymentTypeId) || !String(receiveHeader.payment_type_id).trim()) {
       return res.status(400).json({ message: "กรุณาเลือกประเภทการจ่าย" });
@@ -120,8 +134,6 @@ export const createReceive = async (req, res) => {
     const toWarehouseId = await getToWarehouseIdByRecipientDetail(conn, recipientDetailId);
 
     const finalIsCod = toYN(receiveHeader.is_cod);
-
-    const finalIsDocumentReturn = toYN(receiveHeader.is_document_return);
 
     const pickupSource = finalIsPickupCustomer === "Y" ? "CUSTOMER" : finalIsPickupShipper === "Y" ? "SHIPPER" : null;
     const pickupAssignment = pickupSource
@@ -281,6 +293,7 @@ export const createReceive = async (req, res) => {
         const finalItem = {
           ...item,
           serial_id: productSerial.serial_id,
+          is_document_return: receiveItemCount + 1 === documentNumber ? "Y" : "N",
           serial_no: productSerial.serial_no,
         };
 
@@ -327,6 +340,7 @@ export const createReceive = async (req, res) => {
     | 6. ยืนยันข้อมูลทั้งหมด
     |--------------------------------------------------------------------------
     */
+    await saveDocumentImages(conn, receiveId, userId, req.documentImages, writtenImages);
     await conn.commit();
     transactionStarted = false;
 
@@ -341,7 +355,11 @@ export const createReceive = async (req, res) => {
     });
   } catch (error) {
     if (transactionStarted) {
-      await conn.rollback();
+      try {
+        await conn.rollback();
+      } finally {
+        await removeDocumentImages(writtenImages);
+      }
     }
 
     console.error("CREATE RECEIVE ERROR:", error);

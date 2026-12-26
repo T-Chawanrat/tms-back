@@ -1,3 +1,4 @@
+import { documentImagesByBill } from "../../services/receive-document-images.js";
 import db from "../../config/db.js";
 import { toNumberOrNull } from "../../utils/input.js";
 import fs from "fs/promises";
@@ -15,6 +16,11 @@ const documentSerialSql = `CASE WHEN import_head.is_document_return = 'Y' THEN (
   JOIN tm_receive_import_detail_items item ON item.receive_detail_id = detail.receive_detail_id
   WHERE detail.receive_id = import_head.receive_id AND detail.is_document_return = 'Y'
     AND COALESCE(item.is_deleted, 'N') = 'N'
+) WHEN rs.source_type = 'WEB' AND receive_head.is_document_return = 'Y' THEN (
+  SELECT item.serial_id
+  FROM tm_receive_details detail
+  JOIN tm_receive_detail_items item ON item.receive_detail_id = detail.receive_detail_id
+  WHERE detail.receive_id = receive_head.receive_id AND item.is_document_return = 'Y'
 ) END AS document_serial_id`;
 
 const billKeyOf = (row) => {
@@ -30,6 +36,7 @@ const recipientKeyOf = (row) => {
 
 const buildDriverDeliveries = async (rows) => {
   const billRows = [...new Map(rows.map((row) => [billKeyOf(row), row])).values()];
+  const documentImages = await documentImagesByBill(db, billRows);
   const mediaByBill = new Map();
   if (billRows.length) {
     const condition = billRows.map(() => "(receive_business_id <=> ? AND receive_walkin_id <=> ?)").join(" OR ");
@@ -88,6 +95,7 @@ const buildDriverDeliveries = async (rows) => {
         documentSerialId: row.document_serial_id ?? null,
         serials: [],
         remarks: new Set(),
+        documentImages: row.source_type === "WEB" ? documentImages.get(row.receive_business_id) ?? [] : [],
         media: mediaByBill.get(billKey) || { proof: [], signatures: [] },
       });
     }
