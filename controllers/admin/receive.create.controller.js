@@ -102,6 +102,13 @@ export const createReceive = async (req, res) => {
       });
     }
 
+    const paymentTypeId = toNumberOrNull(receiveHeader.payment_type_id);
+    if (!Number.isSafeInteger(paymentTypeId) || !String(receiveHeader.payment_type_id).trim()) {
+      return res.status(400).json({ message: "กรุณาเลือกประเภทการจ่าย" });
+    }
+    const [[payment]] = await conn.query("SELECT id FROM mm_payments WHERE id = ?", [paymentTypeId]);
+    if (!payment) return res.status(400).json({ message: "ไม่พบประเภทการจ่ายที่เลือก" });
+
     await conn.beginTransaction();
     transactionStarted = true;
     const now = new Date();
@@ -171,7 +178,7 @@ export const createReceive = async (req, res) => {
 
       document_return_id: finalDocumentReturnId,
 
-      payment_type_id: toNumberOrNull(receiveHeader.payment_type_id),
+      payment_type_id: paymentTypeId,
 
       is_deleted: "N",
       is_approved: "N",

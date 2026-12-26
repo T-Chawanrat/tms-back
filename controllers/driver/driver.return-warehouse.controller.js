@@ -1,3 +1,7 @@
+import { randomUUID } from "node:crypto";
+import { mkdir, unlink, writeFile } from "node:fs/promises";
+import { fileURLToPath } from "node:url";
+import sharp from "sharp";
 import db from "../../config/db.js";
 import { insertProductTruckLog, insertProductWarehouseLog } from "../../services/product-log.js";
 import { deactivateContractorIfNoPendingTrucks } from "../../services/driver/driver-contractor.js";
@@ -8,7 +12,37 @@ import { buildTruckVehicleSql, completeTruckIfAllReceived } from "../../utils/tr
 const inputError = (message, status = 400) => Object.assign(new Error(message), { status });
 const truckVehicleSql = buildTruckVehicleSql();
 
+const proofDirectory = new URL("../../uploads/warehouse-returns/", import.meta.url);
+
+function readLocationValue(value, min, max) {
+  const number = typeof value === "string" && value.trim() ? Number(value) : NaN;
+  if (!Number.isFinite(number) || number < min || number > max) {
+    throw inputError("กรุณารับตำแหน่งปัจจุบันก่อนยืนยันคืนคลัง");
+  }
+  return number;
+}
+
+async function prepareProof(photo) {
+  if (!photo?.buffer?.length) throw inputError("กรุณาถ่ายรูปพัสดุก่อนยืนยันคืนคลัง");
+  try {
+    return await sharp(photo.buffer, { limitInputPixels: 40000000 })
+      .rotate()
+      .resize({ width: 1920, height: 1920, fit: "inside", withoutEnlargement: true })
+      .jpeg({ quality: 85 })
+      .toBuffer();
+  } catch {
+    throw inputError("รูปถ่ายไม่ถูกต้อง กรุณาถ่ายรูปใหม่");
+  }
+}
+
 const serialNosFrom = (value) => {
+  if (typeof value === "string") {
+    try {
+      value = JSON.parse(value);
+    } catch {
+      throw inputError("รายการ SN ไม่ถูกต้อง");
+    }
+  }
   if (!Array.isArray(value)) throw inputError("รายการ SN ไม่ถูกต้อง");
   const serialNos = [...new Set(value.map((serialNo) => cleanText(serialNo)?.slice(0, 100)).filter(Boolean))];
   if (!serialNos.length) throw inputError("กรุณาระบุ SN ที่ต้องการคืนคลัง");
@@ -43,11 +77,16 @@ export const getDriverFailedProducts = async (req, res) => {
 
 export const returnDriverProducts = async (req, res) => {
   let connection;
+  let savedPhoto;
   try {
     const driverId = toNumberOrNull(req.user?.id);
     const serialNos = serialNosFrom(req.body?.serial_nos);
     if (!driverId) throw inputError("ข้อมูลผู้ขับรถไม่ถูกต้อง");
 
+    const latitude = readLocationValue(req.body?.latitude, -90, 90);
+    const longitude = readLocationValue(req.body?.longitude, -180, 180);
+    const accuracy = readLocationValue(req.body?.accuracy_m, 0, Number.MAX_VALUE);
+    const proof = await prepareProof(req.file);
     connection = await db.getConnection();
     await connection.beginTransaction();
     const now = new Date();
@@ -77,6 +116,14 @@ export const returnDriverProducts = async (req, res) => {
       [...serialNos, driverId],
     );
     if (products.length !== serialNos.length) throw inputError("พบ SN ที่ไม่ได้อยู่ในงานนำจ่ายของคุณ", 409);
+
+    const batchId = randomUUID();
+    const fileName = `${randomUUID()}.jpg`;
+    const photoPath = `/uploads/warehouse-returns/${fileName}`;
+    await mkdir(proofDirectory, { recursive: true });
+    const file = fileURLToPath(new URL(fileName, proofDirectory));
+    await writeFile(file, proof, { flag: "wx" });
+    savedPhoto = file;
 
     for (const product of products) {
       const [warehouseResult] = await connection.query(
@@ -139,8 +186,12 @@ export const returnDriverProducts = async (req, res) => {
         now,
       });
       const [updatedReturn] = await connection.query(
-        "UPDATE tm_driver_return_items SET return_status = 'RETURNED' WHERE id = ? AND return_status = 'PENDING'",
-        [product.return_item_id],
+        `UPDATE tm_driver_return_items
+         SET return_status = 'RETURNED', return_photo_path = ?,
+             return_latitude = ?, return_longitude = ?, return_accuracy_m = ?,
+             return_batch_id = ?, returned_at = ?, return_warehouse_id = ?
+         WHERE id = ? AND return_status = 'PENDING'`,
+        [photoPath, latitude, longitude, accuracy, batchId, now, product.current_warehouse_id, product.return_item_id],
       );
       if (updatedReturn.affectedRows !== 1) throw inputError(`รายการคืนคลังของ SN ${product.serial_no} เปลี่ยนแปลงแล้ว`, 409);
       await connection.query(`DELETE FROM tm_product_trucks WHERE id = ? AND serial_id = ? AND serial_no = ?`, [product.product_truck_id, product.serial_id, product.serial_no]);
@@ -151,9 +202,11 @@ export const returnDriverProducts = async (req, res) => {
     }
     await deactivateContractorIfNoPendingTrucks(connection, driverId);
     await connection.commit();
+    savedPhoto = undefined;
     return res.json({ success: true, message: `คืนสินค้าเข้าคลังสำเร็จ ${products.length} SN` });
   } catch (error) {
     await connection?.rollback();
+    if (savedPhoto) await unlink(savedPhoto).catch((err) => console.error("Remove return proof failed:", err));
     console.error("returnDriverProducts error:", error);
     return res.status(error.status || 500).json({ success: false, message: error.status ? error.message : "ไม่สามารถคืนสินค้าเข้าคลังได้" });
   } finally {

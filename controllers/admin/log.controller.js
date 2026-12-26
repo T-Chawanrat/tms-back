@@ -1,4 +1,60 @@
 import db from "../../config/db.js";
+import { editActor } from "../../services/receive-edit.js";
+
+export async function getReceiveEditLogs(req, res) {
+  try {
+    await editActor(db, req.user.id, true);
+    const [rows] = await db.query(
+      `SELECT id, source_type, receive_code, before_data, after_data, reason, created_name, created_date
+       FROM logs_receive_edit ORDER BY created_date DESC, id DESC`);
+    return res.json({ success: true, data: rows });
+  } catch (error) {
+    if (error.status) return res.status(error.status).json({ message: error.message });
+    console.error("Receive edit logs error", error);
+    return res.status(500).json({ message: "ไม่สามารถโหลดประวัติการแก้ไขบิลได้" });
+  }
+}
+
+export async function getDriverReturnLogs(req, res) {
+  try {
+    const [[allowed]] = await db.query(
+      `SELECT 1 FROM um_users u
+       LEFT JOIN um_permissions p ON p.permission_code = 'LOG_DRIVER_RETURN'
+       LEFT JOIN um_role_permissions rp ON rp.role_id = u.role_id AND rp.permission_id = p.id
+       LEFT JOIN um_user_permissions up ON up.user_id = u.id AND up.permission_id = p.id
+       WHERE u.id = ? AND (u.role_id = 1 OR COALESCE(up.is_allowed, rp.permission_id IS NOT NULL) = 1)
+       LIMIT 1`,
+      [req.user.id],
+    );
+    if (!allowed) return res.status(403).json({ message: "ไม่มีสิทธิ์ดูประวัติคนขับคืนคลัง" });
+
+    // Admin returns also use RETURNED. Older driver returns have a shared photo but no batch ID.
+    const [rows] = await db.query(`
+      SELECT COALESCE(r.return_batch_id, r.return_photo_path) AS id, r.returned_at,
+             COALESCE(NULLIF(TRIM(CONCAT_WS(' ', d.first_name, d.last_name)), ''), CONCAT('ID ', r.driver_id)) AS driver_name,
+             COALESCE(w.warehouse_name, r.return_warehouse_id) AS warehouse_name,
+             r.return_photo_path AS photo, r.return_latitude AS latitude,
+             r.return_longitude AS longitude, r.return_accuracy_m AS accuracy,
+             r.serial_no, r.return_type, s.receive_code
+      FROM tm_driver_return_items r
+      LEFT JOIN um_users d ON d.id = r.driver_id
+      LEFT JOIN mm_warehouses_to w ON w.warehouse_id = r.return_warehouse_id
+      LEFT JOIN tm_receive_serials s ON s.serial_id = r.serial_id AND s.serial_no = r.serial_no
+      WHERE r.return_status = 'RETURNED'
+        AND (r.return_batch_id IS NOT NULL OR r.return_photo_path LIKE '/uploads/warehouse-returns/%')
+      ORDER BY r.returned_at DESC, r.id DESC
+    `);
+    const batches = new Map();
+    for (const { serial_no, return_type, receive_code, ...batch } of rows) {
+      if (!batches.has(batch.id)) batches.set(batch.id, { ...batch, items: [] });
+      batches.get(batch.id).items.push({ serial_no, return_type, receive_code });
+    }
+    return res.json({ success: true, data: [...batches.values()] });
+  } catch (error) {
+    console.error("getDriverReturnLogs error:", error);
+    return res.status(500).json({ message: "ไม่สามารถโหลดประวัติคนขับคืนคลังได้" });
+  }
+}
 
 export async function getMoveUnloadLogs(req, res) {
   try {
@@ -28,6 +84,33 @@ export async function getMoveUnloadLogs(req, res) {
   } catch (error) {
     console.error("getMoveUnloadLogs error:", error);
     return res.status(500).json({ message: "ไม่สามารถโหลดประวัติดึงสินค้าลงจากรถได้" });
+  }
+}
+
+export async function getReceiveCancelLogs(req, res) {
+  try {
+    const [[allowed]] = await db.query(
+      `SELECT 1 FROM um_users u
+       LEFT JOIN um_permissions p ON p.permission_code = 'LOG_RECEIVE_CANCEL'
+       LEFT JOIN um_role_permissions rp ON rp.role_id = u.role_id AND rp.permission_id = p.id
+       LEFT JOIN um_user_permissions up ON up.user_id = u.id AND up.permission_id = p.id
+       WHERE u.id = ? AND (u.role_id = 1 OR COALESCE(up.is_allowed, rp.permission_id IS NOT NULL) = 1)
+       LIMIT 1`,
+      [req.user.id],
+    );
+    if (!allowed) return res.status(403).json({ message: "ไม่มีสิทธิ์ดูประวัติการยกเลิกบิล" });
+
+    const [rows] = await db.query(`
+      SELECT receive_code, created_date, reason, serial_count, source_type,
+             COALESCE(NULLIF(TRIM(created_name), ''), NULLIF(username, ''), CONCAT('ID ', created_by)) AS created_name,
+             username
+      FROM logs_receive_cancel
+      ORDER BY created_date DESC, id DESC
+    `);
+    return res.json({ success: true, data: rows });
+  } catch (error) {
+    console.error("getReceiveCancelLogs error:", error);
+    return res.status(500).json({ message: "ไม่สามารถโหลดประวัติการยกเลิกบิลได้" });
   }
 }
 

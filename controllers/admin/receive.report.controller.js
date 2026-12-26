@@ -1,6 +1,7 @@
 // server/controllers/admin/receive.report.controller.js
 
 import db from "../../config/db.js";
+import { addEditLocks, editActor } from "../../services/receive-edit.js";
 import { cleanText } from "../../utils/input.js";
 import { formatDateTime } from "../../utils/format-date.js";
 
@@ -95,6 +96,7 @@ const buildReceiveReportWhere = (query, alias = "t") => {
         SELECT 1
         FROM vw_receive_report_serials sx
         WHERE sx.receive_business_id = ${alias}.receive_business_id
+          AND sx.receive_code = ${alias}.receive_code AND sx.source_type = ${alias}.source_type
           AND sx.serial_no LIKE ?
           AND ${activeItemWhere("sx")}
       )
@@ -108,8 +110,12 @@ const buildReceiveReportWhere = (query, alias = "t") => {
   };
 };
 
+const reportBillKey = (row) => JSON.stringify([row.source_type, row.receive_business_id, row.receive_code]);
+
 export const getReceiveReport = async (req, res) => {
   try {
+    const includeEditLocks = req.query.edit_locks === "1";
+    if (includeEditLocks) await editActor(db, req.user.id);
     const page = toPositiveInt(req.query.page, DEFAULT_PAGE);
     const rawLimit = toPositiveInt(req.query.limit, DEFAULT_LIMIT);
     const limit = Math.min(rawLimit, MAX_LIMIT);
@@ -127,7 +133,7 @@ export const getReceiveReport = async (req, res) => {
         ${whereSql}
         GROUP BY
           t.receive_business_id,
-          t.receive_code
+          t.receive_code, t.source_type
       ) x
     `;
 
@@ -135,6 +141,8 @@ export const getReceiveReport = async (req, res) => {
       SELECT
         t.receive_code,
         t.receive_business_id,
+        t.source_type,
+        MAX(COALESCE(ih.is_deleted, h.is_deleted, 'N')) AS is_deleted,
         MIN(t.reference_no) AS reference_no,
 
         MIN(t.receive_date) AS receive_date,
@@ -167,6 +175,10 @@ export const getReceiveReport = async (req, res) => {
         COALESCE(SUM(t.vol), 0) AS total_vol
 
       FROM vw_receive_report_serials t
+      LEFT JOIN tm_receive_import_head ih
+        ON t.source_type = 'IMPORT' AND ih.receive_id = t.receive_business_id AND ih.receive_code = t.receive_code
+      LEFT JOIN tm_receives h
+        ON t.source_type <> 'IMPORT' AND h.receive_id = t.receive_business_id AND h.receive_code = t.receive_code
       LEFT JOIN mm_customers c
         ON c.id = t.customer_id
       LEFT JOIN mm_warehouses_to wt
@@ -176,7 +188,7 @@ export const getReceiveReport = async (req, res) => {
       ${whereSql}
       GROUP BY
         t.receive_business_id,
-        t.receive_code
+        t.receive_code, t.source_type
       ORDER BY
         MIN(t.receive_date) DESC,
         t.receive_code DESC
@@ -196,8 +208,8 @@ export const getReceiveReport = async (req, res) => {
 
         const serialSql = `
           SELECT
-            t.receive_business_id,
-            t.serial_no,
+            t.receive_business_id, t.source_type, t.receive_code,
+            t.serial_no, ${activeItemWhere("t")} AS is_active_item,
 
             t.package_id,
             t.package_name,
@@ -216,7 +228,6 @@ export const getReceiveReport = async (req, res) => {
 
           FROM vw_receive_report_serials t
           WHERE t.receive_business_id IN (${placeholders})
-            AND ${activeItemWhere("t")}
           ORDER BY
             t.receive_code DESC,
             t.serial_no ASC
@@ -225,7 +236,7 @@ export const getReceiveReport = async (req, res) => {
         const [serialRows] = await db.query(serialSql, receiveBusinessIds);
 
         const serialMap = serialRows.reduce((map, row) => {
-          const key = String(row.receive_business_id);
+          const key = reportBillKey(row);
 
           if (!map[key]) {
             map[key] = [];
@@ -237,17 +248,19 @@ export const getReceiveReport = async (req, res) => {
         }, {});
 
         data = receiveRows.map((row) => {
-          const key = String(row.receive_business_id);
+          const key = reportBillKey(row);
 
           return {
             ...row,
-            serials: serialMap[key] || [],
+            bill_serial_count: serialMap[key]?.length ?? 0,
+            serials: (serialMap[key] || []).filter((item) => item.is_active_item),
           };
         });
       }
     }
 
     const total = Number(countRows?.[0]?.total || 0);
+    if (includeEditLocks) data = await addEditLocks(db, data);
 
     return res.json({
       success: true,
@@ -260,6 +273,7 @@ export const getReceiveReport = async (req, res) => {
       },
     });
   } catch (error) {
+    if (error.status === 403) return res.status(403).json({ message: error.message });
     console.error("getReceiveReport error:", error);
 
     return res.status(500).json({
@@ -283,7 +297,7 @@ export const getReceiveReportPrint = async (req, res) => {
         MAX(t.receive_code) AS receive_code,
         MAX(t.reference_no) AS reference_no,
         MAX(t.receive_date) AS receive_date,
-        MAX(t.delivery_date) AS delivery_date,
+        MAX(COALESCE(h.delivery_date, ih.delivery_date, t.delivery_date)) AS delivery_date,
         MAX(t.customer_name) AS customer_name,
         MAX(t.shipper_name) AS shipper_name,
         MAX(t.shipper_address) AS shipper_address,
@@ -292,6 +306,9 @@ export const getReceiveReportPrint = async (req, res) => {
         MAX(t.shipper_province_name) AS shipper_province_name,
         MAX(t.shipper_zip_code) AS shipper_zip_code,
         MAX(t.shipper_tel) AS shipper_tel,
+        MAX(s.tax_id) AS shipper_tax_id,
+        MAX(rd.tax_id) AS recipient_tax_id,
+        MAX(rd.recipient_detail_name) AS recipient_detail_name,
         MAX(t.recipient_name) AS recipient_name,
         MAX(t.address) AS address,
         MAX(t.subdistrict_name) AS subdistrict_name,
@@ -301,14 +318,25 @@ export const getReceiveReportPrint = async (req, res) => {
         MAX(t.tel) AS tel,
         MAX(t.from_warehouse_name) AS from_warehouse_name,
         MAX(t.to_warehouse_name) AS to_warehouse_name,
-        MAX(t.payment_type_id) AS payment_type_id,
-        MAX(t.payment_type_name) AS payment_type_name,
+        MAX(COALESCE(h.payment_type_id, ih.payment_type_id, t.payment_type_id)) AS payment_type_id,
+        MAX(payment.name) AS payment_type_name,
         MAX(t.remark) AS remark,
         COALESCE(SUM(t.package_qty), 0) AS total_serial,
         COALESCE(SUM(t.package_qty), 0) AS total_qty,
         COALESCE(SUM(t.line_total_cost), 0) AS total_cost,
         COALESCE(SUM(t.line_total_cod), 0) AS total_cod
       FROM vw_receive_report_print t
+      LEFT JOIN tm_receives h
+        ON h.receive_id = t.receive_business_id AND h.receive_code = t.receive_code AND h.customer_id = t.customer_id
+      LEFT JOIN tm_receive_import_head ih
+        ON ih.receive_id = t.receive_business_id AND ih.receive_code = t.receive_code AND ih.customer_id = t.customer_id
+      LEFT JOIN mm_shippers s
+        ON s.shipper_id = t.shipper_id AND s.customer_id = t.customer_id
+      LEFT JOIN mm_recipient_details rd
+        ON rd.recipient_detail_id = COALESCE(h.recipient_detail_id, ih.recipient_detail_id)
+        AND rd.recipient_id = t.recipient_id
+      LEFT JOIN mm_payments payment
+        ON payment.id = COALESCE(h.payment_type_id, ih.payment_type_id, t.payment_type_id)
       WHERE t.receive_business_id = ?
       GROUP BY t.receive_business_id
     `;

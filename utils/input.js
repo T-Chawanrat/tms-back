@@ -82,6 +82,8 @@ export const isValidThaiPhone = (value) => {
 };
 
 // ใช้ตรวจ format เบอร์โทร เช่น user, customer, shipper, recipient
+export const isValidOptionalTaxId = (value) => /^\d{0,13}$/.test(cleanText(value) ?? "");
+
 export const isValidTel = (value, { required = false } = {}) => {
   const phone = String(value ?? "").trim();
   if (!phone) return !required;

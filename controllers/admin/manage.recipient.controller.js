@@ -1,7 +1,7 @@
 import db from "../../config/db.js";
 import { buildLike } from "../../utils/sql.js";
 import { getPaginationParams } from "../../utils/pagination.js";
-import { isValidTel } from "../../utils/input.js";
+import { cleanText, isValidOptionalTaxId, isValidTel } from "../../utils/input.js";
 
 /* ================= RECIPIENTS ================= */
 
@@ -197,6 +197,7 @@ export const getRecipientDetails = async (req, res) => {
           rd.district_id,
           rd.province_id,
           rd.zip_code,
+          rd.tax_id,
           rd.tel1,
           rd.line_id,
           rd.longitude,
@@ -332,6 +333,7 @@ export const createRecipientDetail = async (req, res) => {
       district_id,
       province_id,
       zip_code,
+      tax_id,
       tel1,
       tel1_ext,
       tel2,
@@ -363,6 +365,10 @@ export const createRecipientDetail = async (req, res) => {
       return res.status(400).json({
         message: "recipient_detail_name / address / tel1 required",
       });
+    }
+
+    if (!isValidOptionalTaxId(tax_id)) {
+      return res.status(400).json({ message: "เลขประจำตัวผู้เสียภาษีต้องเป็นตัวเลขไม่เกิน 13 หลัก" });
     }
 
     if (!isValidTel(tel1, { required: true })) {
@@ -403,6 +409,7 @@ export const createRecipientDetail = async (req, res) => {
         district_id,
         province_id,
         zip_code,
+        tax_id,
         tel1,
         tel1_ext,
         tel2,
@@ -413,7 +420,7 @@ export const createRecipientDetail = async (req, res) => {
         longitude,
         latitude
       )
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'N', 'N', ?, ?, ?)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'N', 'N', ?, ?, ?)
       `,
       [
         id,
@@ -423,6 +430,7 @@ export const createRecipientDetail = async (req, res) => {
         district_id || null,
         province_id || null,
         zip_code || null,
+        cleanText(tax_id),
         tel1,
         tel1_ext || null,
         tel2 || null,
@@ -540,6 +548,7 @@ export const updateRecipient = async (req, res) => {
         district_id,
         province_id,
         zip_code,
+        tax_id,
         tel1,
         tel1_ext,
         tel2,
@@ -561,6 +570,10 @@ export const updateRecipient = async (req, res) => {
         });
       }
 
+      if (!isValidOptionalTaxId(tax_id)) {
+        return res.status(400).json({ message: "เลขประจำตัวผู้เสียภาษีต้องเป็นตัวเลขไม่เกิน 13 หลัก" });
+      }
+
       if (!isValidTel(tel1, { required: true })) {
         return res.status(400).json({ message: "เบอร์โทรต้องขึ้นต้นด้วย 0" });
       }
@@ -580,6 +593,7 @@ export const updateRecipient = async (req, res) => {
           district_id = ?,
           province_id = ?,
           zip_code = ?,
+          tax_id = IF(?, ?, tax_id),
           tel1 = ?,
           tel1_ext = ?,
           tel2 = ?,
@@ -597,6 +611,7 @@ export const updateRecipient = async (req, res) => {
           district_id || null,
           province_id || null,
           zip_code || null,
+          tax_id !== undefined, cleanText(tax_id),
           tel1,
           tel1_ext || null,
           tel2 || null,

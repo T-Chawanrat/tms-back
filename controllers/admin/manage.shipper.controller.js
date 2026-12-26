@@ -3,8 +3,7 @@ import fs from "fs/promises";
 import path from "path";
 import { buildLike } from "../../utils/sql.js";
 import { getShipperROImageUrl } from "../../utils/file-url.js";
-import { cleanFileNamePart } from "../../utils/input.js";
-import { isValidTel } from "../../utils/input.js";
+import { cleanFileNamePart, cleanText, isValidOptionalTaxId, isValidTel } from "../../utils/input.js";
 
 /* ================= SHIPPERS ================= */
 
@@ -35,6 +34,7 @@ export const getShippers = async (req, res) => {
         a.district_name,
         a.province_name,
 
+        s.tax_id,
         s.tel,
         s.fax,
         s.customer_id,
@@ -107,7 +107,11 @@ export const createShipper = async (req, res) => {
 
     const { customer_id } = req.params;
 
-    const { shipper_code, shipper_type_id, shipper_name, address, subdistrict_id, district_id, province_id, zip_code, tel, fax } = req.body;
+    const { shipper_code, shipper_type_id, shipper_name, address, subdistrict_id, district_id, province_id, zip_code, tax_id, tel, fax } = req.body;
+
+    if (!isValidOptionalTaxId(tax_id)) {
+      return res.status(400).json({ message: "เลขประจำตัวผู้เสียภาษีต้องเป็นตัวเลขไม่เกิน 13 หลัก" });
+    }
 
     if (!isValidTel(tel)) {
       return res.status(400).json({ message: "เบอร์โทรต้องขึ้นต้นด้วย 0" });
@@ -169,12 +173,13 @@ export const createShipper = async (req, res) => {
         district_id,
         province_id,
         zip_code,
+        tax_id,
         tel,
         fax,
         customer_id,
         is_deleted
       )
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'N')
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'N')
       `,
       [
         shipper_code,
@@ -185,6 +190,7 @@ export const createShipper = async (req, res) => {
         district_id || null,
         province_id || null,
         zip_code || null,
+        cleanText(tax_id),
         tel || null,
         fax || null,
         customer_id,
@@ -218,12 +224,17 @@ export const updateShipper = async (req, res) => {
       district_id,
       province_id,
       zip_code,
+      tax_id,
       tel,
       fax,
       longitude,
       latitude,
       priority,
     } = req.body;
+
+    if (!isValidOptionalTaxId(tax_id)) {
+      return res.status(400).json({ message: "เลขประจำตัวผู้เสียภาษีต้องเป็นตัวเลขไม่เกิน 13 หลัก" });
+    }
 
     if (!isValidTel(tel)) {
       return res.status(400).json({ message: "เบอร์โทรต้องขึ้นต้นด้วย 0" });
@@ -269,6 +280,7 @@ export const updateShipper = async (req, res) => {
         district_id = ?,
         province_id = ?,
         zip_code = ?,
+        tax_id = IF(?, ?, tax_id),
         tel = ?,
         fax = ?,
         longitude = ?,
@@ -287,6 +299,7 @@ export const updateShipper = async (req, res) => {
         district_id || null,
         province_id || null,
         zip_code || null,
+        tax_id !== undefined, cleanText(tax_id),
         tel || null,
         fax || null,
         longitude || null,

@@ -43,7 +43,7 @@ export const getReceiveCustomers = async (req, res) => {
 export const getReceiveShippers = async (req, res) => {
   try {
     const { customer_id } = req.params;
-    const { search } = req.query;
+    const { search, from_warehouse_id } = req.query;
     const page = Math.max(Number.parseInt(req.query.page, 10) || 1, 1);
     const limit = Math.min(Math.max(Number.parseInt(req.query.limit, 10) || 100, 10), 100);
     const offset = (page - 1) * limit;
@@ -58,6 +58,18 @@ export const getReceiveShippers = async (req, res) => {
     `;
 
     const params = [customer_id];
+
+    if (from_warehouse_id !== undefined) {
+      const warehouseId = Number(from_warehouse_id);
+      if (!Number.isSafeInteger(warehouseId) || warehouseId <= 0) {
+        return res.status(400).json({ message: "คลังต้นทางไม่ถูกต้อง" });
+      }
+      whereSql += ` AND EXISTS (
+        SELECT 1 FROM mm_master_addresses origin
+        WHERE origin.subdistrict_id = s.subdistrict_id AND origin.warehouse_id = ?
+      )`;
+      params.push(warehouseId);
+    }
 
     if (search) {
       whereSql += `
