@@ -15,6 +15,49 @@ export async function getReceiveEditLogs(req, res) {
   }
 }
 
+export async function getDriverMileageReport(req, res) {
+  try {
+    const [[allowed]] = await db.query(
+      `SELECT 1 FROM um_users u
+       LEFT JOIN um_permissions p ON p.permission_code = 'DRIVER_MILEAGE_REPORT'
+       LEFT JOIN um_role_permissions rp ON rp.role_id = u.role_id AND rp.permission_id = p.id
+       LEFT JOIN um_user_permissions up ON up.user_id = u.id AND up.permission_id = p.id
+       WHERE u.id = ? AND (u.role_id = 1 OR COALESCE(up.is_allowed, rp.permission_id IS NOT NULL) = 1)
+       LIMIT 1`,
+      [req.user.id],
+    );
+    if (!allowed) return res.status(403).json({ message: "ไม่มีสิทธิ์ดูรายงานเปิด–ปิดไมล์" });
+
+    const [rows] = await db.query(
+      `SELECT m.id, m.driver_name, m.license_plate, m.license_plate_province, m.status,
+              m.open_datetime, m.open_mileage, m.open_latitude, m.open_longitude, m.open_accuracy_m,
+              m.close_datetime, m.close_mileage, m.close_latitude, m.close_longitude, m.close_accuracy_m,
+              f.media_type, f.file_path
+       FROM tm_driver_mileage m
+       LEFT JOIN tm_driver_mileage_media f ON f.mileage_id = m.id
+       ORDER BY m.open_datetime DESC, m.id DESC, f.id`,
+    );
+    const rounds = new Map();
+    for (const { media_type, file_path, ...row } of rows) {
+      if (!rounds.has(row.id)) {
+        const complete = row.status === "CLOSED" && row.open_mileage != null && row.close_mileage != null;
+        const distance = complete ? Number(row.close_mileage) - Number(row.open_mileage) : null;
+        rounds.set(row.id, {
+          ...row, distance: distance == null || distance < 0 ? null : distance,
+          open_images: [], close_images: [],
+        });
+      }
+      const round = rounds.get(row.id);
+      if (file_path && media_type === "OPEN") round.open_images.push(file_path);
+      if (file_path && media_type === "CLOSE") round.close_images.push(file_path);
+    }
+    return res.json({ success: true, data: [...rounds.values()] });
+  } catch (error) {
+    console.error("getDriverMileageReport error:", error);
+    return res.status(500).json({ message: "ไม่สามารถโหลดรายงานเปิด–ปิดไมล์ได้" });
+  }
+}
+
 export async function getDriverReturnLogs(req, res) {
   try {
     const [[allowed]] = await db.query(

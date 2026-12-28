@@ -25,6 +25,7 @@ const menuPermissions = [
   ["PENDING_REPORT_RECEIVE", "รายงานตามเลขที่บิล"],
   ["PENDING_REPORT_SN", "รายงานตาม S/N"],
   ["PENDING_REPORT_DT", "รายงานตามใบรถกระจาย"],
+  ["DRIVER_MILEAGE_REPORT", "รายงานเปิด–ปิดไมล์"],
   ["MANAGE_USERS", "จัดการผู้ใช้งาน"],
   ["MANAGE_CUSTOMERS", "จัดการลูกค้า"],
   ["MANAGE_VEHICLES", "จัดการรถ"],
